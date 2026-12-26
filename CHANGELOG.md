@@ -60,7 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Job state races**: stopping a download while another one finishes can no longer leave the job in the wrong state, and captures that arrive while the window closes are ignored.
 - **Settings**: a window that never finished loading no longer writes default settings over the saved ones.
 - **Update notices are about your version.** The browser extension compared GitHub with the release it came with, not with the app you run, so it kept announcing an update for up to a day after you installed it, and a Firefox add-on that had updated itself hid that the app was old. The app now tells the extension its version.
-- **Releases are built by GitHub** from the source on `main`, after all tests pass (`.github/workflows`). `release.ps1` checks the version and the changelogs first.
 - **`publish.bat`** no longer writes an empty `SHA256SUMS.txt` when it is started from PowerShell 7, and stops if a checksum is missing.
 - **Language and theme switches** now update the status bar, the update lines and the pasted-cURL summary.
 - **Display**: the sidebar logo shows again, long links are no longer cut at the bottom of the link box, dialogs keep readable text on hover and selection in the Dark theme, and Settings no longer shows a doubled underscore in `N_m3u8DL-RE`.

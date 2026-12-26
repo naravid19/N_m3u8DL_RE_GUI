@@ -7,7 +7,6 @@
 <!-- PROJECT SHIELDS -->
 
 [![Version][version-shield]][version-url]
-[![Tests][ci-shield]][ci-url]
 [![Firefox Add-on][firefox-shield]][firefox-url]
 [![.NET][dotnet-shield]][dotnet-url]
 [![WPF][wpf-shield]][wpf-url]
@@ -245,9 +244,7 @@ If a website is blocking you with Cloudflare, open **New download**, then the **
 
 ### Building a Release
 
-GitHub builds every release from the source on `main`: the [Release workflow](.github/workflows/release.yml) runs all tests, builds the packages and puts them in a draft release with the text of `.github/release-notes.md`. `release.ps1` checks the version and the changelogs before it starts that workflow.
-
-To build the same bundle on your own computer, run `publish.bat` from the repository root (add `/nopause` when calling it from another script). It reads the version from `Directory.Build.props` and `extension/manifest.json`, publishes the app as a self-contained single file, adds companion binaries and extension folders, verifies output hygiene, and packages everything into an isolated `Publish\v<version>\` bundle containing:
+To build the release bundle, run `publish.bat` from the repository root (add `/nopause` when calling it from another script). It reads the version from `Directory.Build.props` and `extension/manifest.json`, publishes the app as a self-contained single file, adds companion binaries and extension folders, verifies output hygiene, and packages everything into an isolated `Publish\v<version>\` bundle containing:
 - `N_m3u8DL_RE_GUI_v<version>\` (unpacked application folder for local testing)
 - `N_m3u8DL_RE_GUI_v<version>.zip` (primary release archive)
 - `nre-stream-bridge-v<ext_version>-firefox.zip` (standalone Firefox extension package for AMO / GitHub)
@@ -297,8 +294,6 @@ Distributed under the MIT License. See `LICENSE` for more information.
 <!-- MARKDOWN LINKS & IMAGES -->
 [version-shield]: https://img.shields.io/github/v/release/naravid19/N_m3u8DL_RE_GUI?style=for-the-badge&label=version&color=blue
 [version-url]: https://github.com/naravid19/N_m3u8DL_RE_GUI/releases/latest
-[ci-shield]: https://img.shields.io/github/actions/workflow/status/naravid19/N_m3u8DL_RE_GUI/ci.yml?branch=main&style=for-the-badge&label=tests
-[ci-url]: https://github.com/naravid19/N_m3u8DL_RE_GUI/actions/workflows/ci.yml
 [firefox-shield]: https://img.shields.io/badge/Firefox_Add--on-AMO-FF7139?style=for-the-badge&logo=firefox-browser&logoColor=white
 [firefox-url]: https://addons.mozilla.org/en-US/firefox/addon/n-re-stream-bridge/
 [dotnet-shield]: https://img.shields.io/badge/.NET-9.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white

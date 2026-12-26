@@ -75,8 +75,6 @@ These defaults are new. If you saved your settings before, your old values stay,
 - **CF Proxy + RE** does not use a custom or system proxy, because N_m3u8DL-RE talks only to the local proxy.
 - **Copy as list** uses one set of headers for the whole list. Use **Download selected** for links from different sites.
 
-The changelogs of the [app](https://github.com/naravid19/N_m3u8DL_RE_GUI/blob/v{version}/CHANGELOG.md) and the [extension](https://github.com/naravid19/N_m3u8DL_RE_GUI/blob/v{version}/extension/CHANGELOG.md) list everything.
-
 **Full Changelog**: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/{previous}...v{version}
 
 ---
@@ -87,7 +85,7 @@ The changelogs of the [app](https://github.com/naravid19/N_m3u8DL_RE_GUI/blob/v{
 | **Chrome / Edge / Brave** | [nre-stream-bridge-v{extension}-chrome.zip](https://github.com/naravid19/N_m3u8DL_RE_GUI/releases/download/v{version}/nre-stream-bridge-v{extension}-chrome.zip) | N-RE Stream Bridge extension only |
 | **Firefox** | [nre-stream-bridge-v{extension}-firefox.zip](https://github.com/naravid19/N_m3u8DL_RE_GUI/releases/download/v{version}/nre-stream-bridge-v{extension}-firefox.zip) | N-RE Stream Bridge extension only. Or install from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/n-re-stream-bridge/) |
 
-Verify downloads with `SHA256SUMS.txt`. GitHub builds these files from the tagged source with [this workflow](https://github.com/naravid19/N_m3u8DL_RE_GUI/blob/v{version}/.github/workflows/release.yml).
+Verify downloads with `SHA256SUMS.txt`.
 
 ---
 

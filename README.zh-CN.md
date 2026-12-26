@@ -7,7 +7,6 @@
 <!-- 项目徽章 -->
 
 [![Version][version-shield]][version-url]
-[![Tests][ci-shield]][ci-url]
 [![Firefox 扩展][firefox-shield]][firefox-url]
 [![.NET][dotnet-shield]][dotnet-url]
 [![WPF][wpf-shield]][wpf-url]
@@ -245,9 +244,7 @@ N_m3u8DL_RE_GUI_v<版本号>/
 
 ### 构建发布包
 
-GitHub 会根据 `main` 上的源代码构建每个版本：[Release 工作流](.github/workflows/release.yml) 运行全部测试、构建安装包，并用 `.github/release-notes.md` 的内容创建草稿版本。`release.ps1` 会先检查版本号和更新日志，再启动该工作流。
-
-要在自己的电脑上生成相同的发布包，请在仓库根目录运行 `publish.bat`（从其他脚本调用时加上 `/nopause`）。它会从 `Directory.Build.props` 和 `extension/manifest.json` 读取版本号，把应用发布为自包含的单文件，加入配套二进制文件与浏览器扩展文件夹，检查结果无误后，将所有成品打包到独立的 `Publish\v<版本号>\` 目录中：
+要生成发布包，请在仓库根目录运行 `publish.bat`（从其他脚本调用时加上 `/nopause`）。它会从 `Directory.Build.props` 和 `extension/manifest.json` 读取版本号，把应用发布为自包含的单文件，加入配套二进制文件与浏览器扩展文件夹，检查结果无误后，将所有成品打包到独立的 `Publish\v<版本号>\` 目录中：
 - `N_m3u8DL_RE_GUI_v<版本号>\`（解压后的完整程序目录，方便本地测试运行）
 - `N_m3u8DL_RE_GUI_v<版本号>.zip`（主要发布压缩包）
 - `nre-stream-bridge-v<扩展版本号>-firefox.zip`（用于提交至 Mozilla AMO 或 GitHub Release 的 Firefox 扩展包）
@@ -297,8 +294,6 @@ GitHub 会根据 `main` 上的源代码构建每个版本：[Release 工作流](
 <!-- MARKDOWN 链接与图片 -->
 [version-shield]: https://img.shields.io/github/v/release/naravid19/N_m3u8DL_RE_GUI?style=for-the-badge&label=version&color=blue
 [version-url]: https://github.com/naravid19/N_m3u8DL_RE_GUI/releases/latest
-[ci-shield]: https://img.shields.io/github/actions/workflow/status/naravid19/N_m3u8DL_RE_GUI/ci.yml?branch=main&style=for-the-badge&label=tests
-[ci-url]: https://github.com/naravid19/N_m3u8DL_RE_GUI/actions/workflows/ci.yml
 [firefox-shield]: https://img.shields.io/badge/Firefox_Add--on-AMO-FF7139?style=for-the-badge&logo=firefox-browser&logoColor=white
 [firefox-url]: https://addons.mozilla.org/en-US/firefox/addon/n-re-stream-bridge/
 [dotnet-shield]: https://img.shields.io/badge/.NET-9.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white
