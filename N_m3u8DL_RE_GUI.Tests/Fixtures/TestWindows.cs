@@ -59,7 +59,11 @@ public static class TestWindows
             TimeSpan.FromSeconds(10)), "jobs still active, so Close would open the close prompt");
         // A job that ran leaves its record in the real app's folder, and the app would offer to resume it.
         foreach (var job in scheduler.Jobs)
-            System.IO.File.Delete(ResumeJobStore.Default.GetJobFilePath(job.Id));
+        {
+            // Delete throws when the folder is missing, as on a computer that never ran the app.
+            var record = ResumeJobStore.Default.GetJobFilePath(job.Id);
+            if (System.IO.File.Exists(record)) System.IO.File.Delete(record);
+        }
         window.Close();
         var handlers = (Delegate?)typeof(LanguageService).GetField("LanguageChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(LanguageService.Default);
