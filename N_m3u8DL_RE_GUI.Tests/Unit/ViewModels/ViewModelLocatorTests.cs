@@ -6,6 +6,8 @@ using Xunit;
 
 namespace N_m3u8DL_RE_GUI.Tests.Unit.ViewModels;
 
+// Cleanup disposes the services that every MainWindow of the other tests uses: run with them, not beside them.
+[Collection("LocalizationSharedState")]
 public class ViewModelLocatorTests
 {
     [Fact]
@@ -54,6 +56,7 @@ public class ViewModelLocatorTests
     public void Cleanup_ShouldExecuteWithoutThrowing()
     {
         var exception = Record.Exception(() => ViewModelLocator.Cleanup());
+        ViewModelLocator.Initialize();   // the tests after this one need the services
         Assert.Null(exception);
     }
 }

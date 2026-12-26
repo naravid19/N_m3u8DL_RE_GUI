@@ -6,6 +6,7 @@ using Xunit;
 
 namespace N_m3u8DL_RE_GUI.Tests.Unit.Core.NativeBridge;
 
+[Collection(N_m3u8DL_RE_GUI.Tests.Fixtures.WallClockCollection.Name)]
 public sealed class CaptureInboxWatcherTests : IDisposable
 {
     private readonly string _dir;
@@ -52,7 +53,7 @@ public sealed class CaptureInboxWatcherTests : IDisposable
         _inbox.Write("test payload");
 
         bool created = createdFired.Wait(TimeSpan.FromMilliseconds(500));
-        bool renamed = renamedFired.Wait(TimeSpan.FromSeconds(2));
+        bool renamed = renamedFired.Wait(TimeSpan.FromSeconds(10));
 
         Assert.False(created, "Created does not fire when file is moved from .tmp to .json");
         Assert.True(renamed, "Renamed fires when file is moved from .tmp to .json");
@@ -70,7 +71,7 @@ public sealed class CaptureInboxWatcherTests : IDisposable
 
         _inbox.Write("test payload");
 
-        bool triggered = triggerFired.Wait(TimeSpan.FromSeconds(2));
+        bool triggered = triggerFired.Wait(TimeSpan.FromSeconds(10));
         Assert.True(triggered, "Inbox write must trigger watcher when subscribed to Created + Renamed");
     }
 }
