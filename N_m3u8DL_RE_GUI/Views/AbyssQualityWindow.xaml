@@ -5,7 +5,7 @@
         Height="300" Width="520"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
-        Background="#1C1C22">
+        Background="{DynamicResource CardBrush}">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -24,21 +24,22 @@
         <TextBlock Grid.Row="0"
                    Text="{DynamicResource Str_AbyssQualityPrompt}"
                    TextWrapping="Wrap"
-                   Foreground="{StaticResource TextPrimaryBrush}"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
                    Margin="0,0,0,12"/>
 
         <ListBox Grid.Row="1"
                  x:Name="List_Qualities"
                  AutomationProperties.Name="{DynamicResource Str_AbyssQualityList}"
                  MouseDoubleClick="List_Qualities_MouseDoubleClick"
-                 Background="#141418"
-                 BorderBrush="{StaticResource BorderBrushCustom}"
-                 Foreground="{StaticResource TextPrimaryBrush}"
+                 Background="{DynamicResource SurfaceBrush}"
+                 BorderBrush="{DynamicResource BorderBrushCustom}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 ItemContainerStyle="{StaticResource PickerRowStyle}"
                  HorizontalContentAlignment="Stretch">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <TextBlock Text="{Binding Description}" Margin="4"
-                               Foreground="{StaticResource TextPrimaryBrush}"/>
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>

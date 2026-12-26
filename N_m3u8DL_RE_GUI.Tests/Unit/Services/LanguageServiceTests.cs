@@ -10,6 +10,7 @@ namespace N_m3u8DL_RE_GUI.Tests.Unit.Services;
 /// Unit tests for <see cref="LanguageService"/> verifying language enumeration,
 /// switching, event propagation, string lookup, and fallback behavior.
 /// </summary>
+[Collection("LocalizationSharedState")]
 public class LanguageServiceTests
 {
     [Fact]
@@ -108,7 +109,7 @@ public class LanguageServiceTests
 
         // Assert
         Assert.Equal("N_m3u8DL-RE GUI", title);
-        Assert.Equal("Download (GO)", download);
+        Assert.Equal("Start download", download);
     }
 
     [Fact]
@@ -123,7 +124,7 @@ public class LanguageServiceTests
         var stop = service.GetString("Str_Stop");
 
         // Assert
-        Assert.Equal("开始下载 (GO)", download);
+        Assert.Equal("开始下载", download);
         Assert.Equal("停止", stop);
     }
 
@@ -139,7 +140,7 @@ public class LanguageServiceTests
         var stop = service.GetString("Str_Stop");
 
         // Assert
-        Assert.Equal("開始下載 (GO)", download);
+        Assert.Equal("開始下載", download);
         Assert.Equal("停止", stop);
     }
 

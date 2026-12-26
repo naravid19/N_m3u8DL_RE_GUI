@@ -46,6 +46,40 @@ public class JsonConfigServiceTests
     }
 
     [Fact]
+    public void Save_And_Load_ThemeRoundTrip_ShouldPreserveLightAndDefaultToDarkWhenMissing()
+    {
+        var service = new JsonConfigService();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"jsonconfig_theme_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var configPath = Path.Combine(tempDir, "config.txt");
+
+        try
+        {
+            // 1. Save with Theme = "Light"
+            var state = new AppConfigState();
+            state.Set("Theme", "Light");
+            service.Save(configPath, state);
+
+            var loaded = service.Load(configPath);
+            Assert.Equal("Light", loaded.Get("Theme"));
+            Assert.Equal("Light", MainWindowConfigMapper.ResolveTheme(loaded));
+
+            // 2. Load config without Theme key -> defaults to Dark
+            var emptyState = new AppConfigState();
+            service.Save(configPath, emptyState);
+
+            var loadedEmpty = service.Load(configPath);
+            Assert.Equal(string.Empty, loadedEmpty.Get("Theme"));
+            Assert.Equal("Dark", MainWindowConfigMapper.ResolveTheme(loadedEmpty));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Load_WithLegacyConfigTxt_ShouldAutoMigrateToJson()
     {
         // Arrange

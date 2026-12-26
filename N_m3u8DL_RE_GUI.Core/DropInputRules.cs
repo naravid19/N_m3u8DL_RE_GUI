@@ -17,7 +17,8 @@ public static class DropInputRules
         ".txt",
         ".json",
         ".mpd",
-        ".xml"
+        ".xml",
+        ".ism"
     };
 
     private static readonly HashSet<string> AutoTitleExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -26,7 +27,8 @@ public static class DropInputRules
         ".m3u",
         ".json",
         ".mpd",
-        ".xml"
+        ".xml",
+        ".ism"
     };
 
     public static bool IsSupportedUrlInputPath(string? path)

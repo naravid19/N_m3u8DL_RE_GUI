@@ -16,8 +16,18 @@
       <span id="link-pill" class="link-pill" role="status">Checking app</span>
       <button id="btn-refresh" class="icon-btn" title="Refresh stream list" aria-label="Refresh stream list"><span data-icon="refresh" data-icon-size="15"></span></button>
       <button id="btn-clear" class="icon-btn" title="Clear detected streams" aria-label="Clear detected streams"><span data-icon="trash" data-icon-size="15"></span></button>
+      <button id="btn-options" class="icon-btn" title="Options" aria-label="Options" aria-expanded="false" aria-controls="options"><span data-icon="options" data-icon-size="15"></span></button>
     </div>
   </header>
+
+  <section id="options" class="options" aria-label="Options" hidden>
+    <label class="option-toggle" title="Removes the temporary segment files once the video is merged.">
+      <span>Delete temp files after download</span>
+      <input type="checkbox" id="opt-del-after-done" aria-describedby="opt-del-hint" checked>
+    </label>
+    <p id="opt-del-hint" class="option-hint">Applies to Download and Copy as cURL.</p>
+    <p class="option-hint">Extension <span id="ext-version"></span></p>
+  </section>
 
   <section id="gui-banner" class="gui-banner" role="status" aria-label="Desktop app setup" hidden>
     <p class="gui-banner-text"><strong>Downloads go through the desktop app.</strong> Run <strong>N_m3u8DL_RE_GUI.exe</strong> once so the browser can find it, then check again. Until then, use <strong>Copy as cURL</strong> and <strong>Paste from browser</strong> in the app, instead of Download.</p>
@@ -28,9 +38,9 @@
     </div>
   </section>
 
-  <div class="tabs-nav" role="tablist" aria-label="Stream categories">
-    <button id="tab-current" class="tab-btn active" role="tab" aria-selected="true">Current Tab <span id="count-current" class="tab-count"></span></button>
-    <button id="tab-all" class="tab-btn" role="tab" aria-selected="false">All Recent <span id="count-all" class="tab-count"></span></button>
+  <div class="tabs-nav" role="group" aria-label="Streams to show">
+    <button id="tab-current" class="tab-btn active" aria-pressed="true">Current Tab <span id="count-current" class="tab-count"></span></button>
+    <button id="tab-all" class="tab-btn" aria-pressed="false">All Recent <span id="count-all" class="tab-count"></span></button>
   </div>
 
   <main id="main-content">
@@ -39,27 +49,28 @@
         <input type="checkbox" id="select-all-checkbox" aria-label="Select all streams">
         <span id="selected-count">0 selected</span>
       </div>
-      <div class="bulk-actions">
-        <button id="btn-bulk-copy" class="btn btn-sm"><span data-icon="clipboard" data-icon-size="14"></span> Copy as list</button>
+      <div id="bulk-actions" class="bulk-actions">
+        <button id="btn-bulk-download" class="btn btn-sm" type="button" aria-label="Download selected streams in N_m3u8DL-RE GUI" hidden><span data-icon="download" data-icon-size="14"></span> Download selected</button>
+        <button id="btn-bulk-copy" class="btn btn-sm" type="button"><span data-icon="clipboard" data-icon-size="14"></span> Copy as list</button>
       </div>
       <p id="bulk-warning" class="bulk-warning" role="status" hidden></p>
     </div>
 
     <div id="filter-bar" class="filter-bar" hidden>
-      <input type="text" id="stream-filter" class="filter-input" placeholder="Filter streams by URL or kind..." aria-label="Filter streams by URL or kind">
+      <input type="text" id="stream-filter" class="filter-input" placeholder="Filter by name, URL or kind" aria-label="Filter streams by name, URL or kind">
     </div>
 
     <div id="empty-state" class="empty-state">
-      <div class="empty-scan" aria-hidden="true"><i></i></div>
-      <p class="empty-title">Listening on this tab</p>
-      <p class="empty-lede">Streams show up here the moment a page requests one.</p>
+      <div id="empty-scan" class="empty-scan" aria-hidden="true"><i></i></div>
+      <p id="empty-title" class="empty-title">Listening on this tab</p>
+      <p id="empty-lede" class="empty-lede">Streams show up here the moment a page requests one.</p>
       <ol class="empty-steps" id="hint-default">
         <li><span><strong>Open a video page</strong> and press play.</span></li>
         <li><span><strong>Pick the stream</strong> that appears. HLS, DASH, MSS and MP4 are detected.</span></li>
         <li><span><strong>Download in app</strong> or copy the cURL command.</span></li>
       </ol>
       <div class="empty-other" id="hint-other-tabs" hidden>
-        <span><strong id="other-tab-count">0</strong> streams captured on other tabs</span>
+        <span><strong id="other-tab-count">0 streams</strong> captured on other tabs</span>
         <button id="btn-switch-all" class="btn btn-secondary btn-sm">View recent</button>
       </div>
     </div>
@@ -68,25 +79,19 @@
       No stream matches “<span id="no-matches-term"></span>”.
     </p>
 
-    <div id="stream-list" class="stream-list" role="listbox" aria-multiselectable="true" aria-label="Detected video streams"></div>
+    <div id="stream-list" class="stream-list" role="group" aria-label="Detected video streams"></div>
   </main>
 
-  <footer class="footer">
-    <div id="toast" class="toast" role="status" aria-live="polite">
+  <div role="status">
+    <div id="toast" class="toast">
       <span id="toast-text"></span>
       <button id="toast-action" class="toast-action" hidden></button>
     </div>
-    <div class="options-bar">
-      <label class="option-toggle" title="Removes the temporary segment files once the video is merged. Sent with both Download and Copy as cURL.">
-        <input type="checkbox" id="opt-del-after-done" checked>
-        <span>Delete temp files after download</span>
-      </label>
-      <p class="option-hint">Applies to Download and Copy as cURL.</p>
-    </div>
-    <div class="footer-info">
-      <span id="ext-version" class="ext-version" aria-label="Extension version"></span>
-      <a id="ext-update-badge" class="ext-update-badge" target="_blank" rel="noopener" hidden aria-label="Extension update available"></a>
-    </div>
+  </div>
+
+  <footer id="update-bar" class="footer" hidden>
+    <a id="ext-update-badge" class="ext-update-badge" target="_blank" rel="noopener" hidden></a>
+    <button id="ext-update-action" class="ext-update-badge" type="button" hidden></button>
   </footer>
 
   <script type="module" src="popup.js"></script>

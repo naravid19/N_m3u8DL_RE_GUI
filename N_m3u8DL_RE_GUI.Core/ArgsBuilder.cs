@@ -13,8 +13,9 @@ public static class ArgsBuilder
     /// Build command-line arguments from download options.
     /// </summary>
     /// <param name="options">Download configuration options</param>
+    /// <param name="refererRules">Host-to-Referer rules; null reads the machine's referer-rules.json</param>
     /// <returns>Formatted command-line arguments string</returns>
-    public static string Build(DownloadOptions options)
+    public static string Build(DownloadOptions options, IReadOnlyDictionary<string, string>? refererRules = null)
     {
         var sb = new StringBuilder();
         
@@ -46,6 +47,12 @@ public static class ArgsBuilder
             }
         }
         
+        // The Cloudflare fallback already sends this Referer; the engine needs it too, or a
+        // Referer-checking CDN answers its segment requests with 403 and the fallback starts.
+        var referer = ResolveEngineReferer(options, refererRules);
+        if (referer != null)
+            sb.Append(" -H").AppendQuoted($"Referer: {referer}");
+
         // ============================================
         // Thread & Performance Settings
         // ============================================
@@ -53,7 +60,8 @@ public static class ArgsBuilder
         if (options.ThreadCount > 0 && options.ThreadCount != Environment.ProcessorCount)
             sb.Append($" --thread-count {options.ThreadCount}");
         
-        if (options.DownloadRetryCount > 0 && options.DownloadRetryCount != 3)
+        // Always written out: the engine's default changed from 3 to 7, and 0 means no retry.
+        if (options.DownloadRetryCount >= 0)
             sb.Append($" --download-retry-count {options.DownloadRetryCount}");
         
         if (options.HttpRequestTimeout > 0 && options.HttpRequestTimeout != 100)
@@ -70,6 +78,8 @@ public static class ArgsBuilder
         
         if (!options.UseSystemProxy)
             sb.Append(" --use-system-proxy false");
+
+        sb.AppendIfNotEmpty("--interface", options.NetworkInterface);
         
         // ============================================
         // Time Range Settings
@@ -129,7 +139,14 @@ public static class ArgsBuilder
         // ============================================
         // Stream Selection Settings
         // ============================================
-        sb.AppendIfTrue("--auto-select", options.AutoSelect);
+        // With no rule that selects a track, the engine asks in its console. The GUI starts it
+        // without a window, so nobody can answer and the job hangs. Take the best tracks instead.
+        // Not when there is a rule: --auto-select wins over every --select-*.
+        var hasTrackChoice = options.SubOnly
+            || !string.IsNullOrWhiteSpace(options.SelectVideo)
+            || !string.IsNullOrWhiteSpace(options.SelectAudio)
+            || !string.IsNullOrWhiteSpace(options.SelectSubtitle);
+        sb.AppendIfTrue("--auto-select", options.AutoSelect || !hasTrackChoice);
         sb.AppendIfTrue("--concurrent-download", options.ConcurrentDownload);
         
         // Advanced stream selection
@@ -146,20 +163,22 @@ public static class ArgsBuilder
         // ============================================
         // Subtitle Settings
         // ============================================
-        if (options.SubOnly)
-        {
-            sb.Append(" --sub-only");
-            if (!string.IsNullOrWhiteSpace(options.SubFormat))
-                sb.Append($" --sub-format {options.SubFormat.ToUpper()}");
-        }
+        sb.AppendIfTrue("--sub-only", options.SubOnly);
+        var subFormat = options.SubFormat?.Trim().ToUpperInvariant();
+        sb.AppendIfTrue($"--sub-format {subFormat}", !string.IsNullOrEmpty(subFormat));
         
-        // Same as --del-after-done: the CLI default is true.
-        sb.Append(options.AutoSubtitleFix ? " --auto-subtitle-fix" : " --auto-subtitle-fix false");
+        // Same as --del-after-done: the CLI default is true. Without the fix the engine does not
+        // convert, and saves a .vtt whatever the format says, so SRT always needs it.
+        sb.Append(options.AutoSubtitleFix || subFormat == "SRT" ? " --auto-subtitle-fix" : " --auto-subtitle-fix false");
         
         // ============================================
         // Mux Settings
         // ============================================
-        if (options.MuxAfterDone && !string.IsNullOrWhiteSpace(options.MuxFormat))
+        // Sound only or subtitles only: the engine would still wrap the one file in a video
+        // container, so an .m4a or .srt would come out as an .mp4 without a picture.
+        var nothingToJoin = (options.SubOnly || options.DropsAllVideo)
+            && string.IsNullOrWhiteSpace(options.MuxImport);
+        if (options.MuxAfterDone && !nothingToJoin && !string.IsNullOrWhiteSpace(options.MuxFormat))
         {
             var muxOptions = new StringBuilder();
             muxOptions.Append($"format={options.MuxFormat.ToLower()}");
@@ -216,6 +235,11 @@ public static class ArgsBuilder
         if (options.LiveTakeCount != 16) // Only add if not default
             sb.Append($" --live-take-count {options.LiveTakeCount}");
         
+        if (options.LiveIdleTimeout.HasValue && options.LiveIdleTimeout.Value > 0)
+            sb.Append($" --live-idle-timeout {options.LiveIdleTimeout.Value}");
+
+        sb.AppendIfNotEmpty("--live-catchup", options.LiveCatchup);
+
         // ============================================
         // Advanced Settings
         // ============================================
@@ -225,6 +249,8 @@ public static class ArgsBuilder
         sb.AppendIfNotEmpty("--ui-language", options.UILanguage);
         sb.AppendIfNotEmpty("--urlprocessor-args", options.UrlProcessorArgs);
         sb.AppendIfNotEmpty("--ad-keyword", options.AdKeyword);
+        sb.AppendIfNotEmpty("--vod-drop-parts", options.VodDropParts);
+        sb.AppendIfNotEmpty("--cookies", options.CookiesFile);
         sb.AppendIfNotEmpty("--task-start-at", options.TaskStartAt);
         sb.AppendIfTrue("--append-url-params", options.AppendUrlParams);
         sb.AppendIfTrue("--no-log", options.NoLog);
@@ -234,6 +260,26 @@ public static class ArgsBuilder
         sb.AppendIfTrue("--disable-update-check", options.DisableUpdateCheck);
         
         return sb.ToString().Trim();
+    }
+
+    /// <summary>
+    /// The Referer to add for the engine: the CF Referer box, else the machine's
+    /// referer-rules.json entry for the input host. An explicit Referer header always wins,
+    /// and no origin guess is made (unlike the fallback) so ordinary downloads are unchanged.
+    /// </summary>
+    private static string? ResolveEngineReferer(DownloadOptions options, IReadOnlyDictionary<string, string>? rules)
+    {
+        if (HeaderParser.Parse(options.Headers).ContainsKey("Referer"))
+            return null;
+
+        var explicitReferer = options.CfReferer?.Trim();
+        if (!string.IsNullOrEmpty(explicitReferer))
+            return explicitReferer;
+
+        if (Uri.TryCreate(options.Input?.Trim(), UriKind.Absolute, out var uri))
+            return RefererRules.Find(rules ?? RefererRules.Load(), uri.Host);
+
+        return null;
     }
 }
 

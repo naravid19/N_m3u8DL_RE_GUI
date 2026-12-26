@@ -113,7 +113,7 @@ test('emits wire format v3 directives for page-url, impersonate, and cf', () => 
   });
 
   assert.ok(out.includes('\n# nre-page-url: https://site.example.com/watch/123'));
-  assert.ok(out.includes('\n# nre-impersonate: chrome131'));
+  assert.ok(out.includes('\n# nre-impersonate: chrome\n'));
   assert.ok(out.includes('\n# nre-cf: 1'));
   assert.ok(out.includes('\n# nre-select-audio: for="eng"'));
   assert.ok(out.includes('\n# nre-select-subtitle: lang="en"'));

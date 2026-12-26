@@ -60,4 +60,18 @@ public class CfEngineSelectorTests
         Assert.False(CfEngineSelector.ShouldUseProxy(null, CapturedStreamKind.Hls, hasKey: false));
         Assert.True(CfEngineSelector.ShouldUseProxy("bogus", CapturedStreamKind.Dash, hasKey: false));
     }
+
+    [Theory]
+    [InlineData("res=\"256x144$\":bwMin=150:bwMax=150", null, null, true)]
+    [InlineData("best", "lang=\"th\":for=best", null, true)]
+    [InlineData("best", "best", "lang=\"th\":for=best", true)]
+    [InlineData("best", "best", "", false)]
+    [InlineData(" ", null, null, false)]
+    public void Auto_HlsWithAPickedTrack_UsesProxy(string? video, string? audio, string? subtitle, bool expected)
+    {
+        // The direct downloader always takes the best rendition, so a quality picked in the
+        // browser was dropped without a word. Only the engine behind the proxy reads the filters.
+        Assert.Equal(expected, CfEngineSelector.ShouldUseProxy("auto", CapturedStreamKind.Hls, hasKey: false, video, audio, subtitle));
+        Assert.False(CfEngineSelector.ShouldUseProxy("direct", CapturedStreamKind.Hls, hasKey: false, video, audio, subtitle));
+    }
 }

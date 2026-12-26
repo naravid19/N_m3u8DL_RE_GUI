@@ -115,10 +115,10 @@ public static class CfCommandBuilder
         string.IsNullOrEmpty(value) ? string.Empty : $"...(masked, {value.Length} chars)";
 
     /// <summary>
-    /// Returns the explicit referer when supplied, otherwise the input URL's
-    /// scheme+authority with a trailing slash, otherwise empty.
+    /// Returns the explicit referer when supplied, otherwise a known source-site
+    /// referer from the machine's referer-rules.json, then the input URL's scheme+authority.
     /// </summary>
-    public static string DeriveReferer(string? explicitReferer, string? inputUrl)
+    public static string DeriveReferer(string? explicitReferer, string? inputUrl, IReadOnlyDictionary<string, string>? rules = null)
     {
         var trimmed = explicitReferer?.Trim();
         if (!string.IsNullOrEmpty(trimmed))
@@ -127,9 +127,14 @@ public static class CfCommandBuilder
         if (string.IsNullOrWhiteSpace(inputUrl))
             return string.Empty;
 
-        return Uri.TryCreate(inputUrl.Trim(), UriKind.Absolute, out var uri)
-            ? uri.GetLeftPart(UriPartial.Authority) + "/"
-            : string.Empty;
+        if (!Uri.TryCreate(inputUrl.Trim(), UriKind.Absolute, out var uri))
+            return string.Empty;
+
+        var rule = RefererRules.Find(rules ?? RefererRules.Load(), uri.Host);
+        if (rule != null)
+            return rule;
+
+        return uri.GetLeftPart(UriPartial.Authority) + "/";
     }
 
     /// <summary>

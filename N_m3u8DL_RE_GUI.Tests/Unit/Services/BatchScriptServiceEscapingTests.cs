@@ -157,13 +157,14 @@ public class BatchScriptServiceEscapingTests
     }
 
     [Fact]
-    public async Task BuildScriptAsync_ShouldReportEveryResolvedTitleThroughTheCallback()
+    public async Task BuildScriptAsync_ShouldPassEveryResolvedTitleToTheArgsBuilder()
     {
         await WithTxtAsync("A,https://example.com/1.m3u8\nB,https://example.com/2.m3u8", async path =>
         {
             var seen = new List<string>();
 
-            await BuildAsync(path, url => $"\"{url}\"", onTitleResolved: seen.Add);
+            await new BatchScriptService().BuildScriptAsync(path, @"C:\RE\N_m3u8DL-RE.exe", NoTitleResolver,
+                (url, title) => { seen.Add(title); return $"\"{url}\""; });
 
             Assert.Equal(new[] { "A", "B" }, seen);
         });
@@ -284,15 +285,13 @@ public class BatchScriptServiceEscapingTests
         Func<string, string> buildArgs,
         string exePath = @"C:\RE\N_m3u8DL-RE.exe",
         Func<string, Task<string>>? resolver = null,
-        Action<string>? onTitleResolved = null,
         CancellationToken cancellationToken = default)
     {
         return new BatchScriptService().BuildScriptAsync(
             inputPath,
             exePath,
             resolver ?? NoTitleResolver,
-            buildArgs,
-            onTitleResolved,
+            (input, _) => buildArgs(input),
             cancellationToken);
     }
 

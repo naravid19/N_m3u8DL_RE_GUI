@@ -205,4 +205,60 @@ public class ResumePathsTests
 
         Assert.NotEqual(duringResume, afterResume);
     }
+
+    [Fact]
+    public void ResolveTmpDir_WithUrl_AppendsJobIdToDefaultTmpDir()
+    {
+        var url = "https://example.com/video1.m3u8";
+        var saveName = "Episode 1";
+        var expectedJobId = N_m3u8DL_RE_GUI.Core.CfCommandBuilder.ComputeJobId(url, saveName);
+
+        var resolved = ResumePaths.ResolveTmpDir(
+            userOverride: null,
+            resumeJobDir: null,
+            resumeJobSaveName: null,
+            saveDir: @"D:\Videos",
+            saveName: saveName,
+            url: url);
+
+        var baseTmp = ResumePaths.DeriveTmpDir(@"D:\Videos", saveName);
+        Assert.Equal(Path.Combine(baseTmp, expectedJobId), resolved);
+    }
+
+    [Fact]
+    public void ResolveTmpDir_WithUrl_ExplicitUserTmpDirIsUntouched()
+    {
+        var url = "https://example.com/video1.m3u8";
+        var resolved = ResumePaths.ResolveTmpDir(
+            userOverride: @"E:\custom_tmp",
+            resumeJobDir: null,
+            resumeJobSaveName: null,
+            saveDir: @"D:\Videos",
+            saveName: "Episode 1",
+            url: url);
+
+        Assert.Equal(@"E:\custom_tmp", resolved);
+    }
+
+    [Fact]
+    public void ResolveTmpDir_WithUrl_SameInputsProduceSameJobIdAndTmpDir()
+    {
+        var url = "https://example.com/stream.m3u8";
+        var saveName = "clip";
+        var dir1 = ResumePaths.ResolveTmpDir(null, null, null, @"D:\Videos", saveName, url);
+        var dir2 = ResumePaths.ResolveTmpDir(null, null, null, @"D:\Videos", saveName, url);
+
+        Assert.Equal(dir1, dir2);
+    }
+
+    [Fact]
+    public void ResolveTmpDir_WithEmptySaveNames_DifferentUrlsProduceDifferentTmpDirs()
+    {
+        var url1 = "https://example.com/stream1.m3u8";
+        var url2 = "https://example.com/stream2.m3u8";
+        var dir1 = ResumePaths.ResolveTmpDir(null, null, null, @"D:\Videos", "", url1);
+        var dir2 = ResumePaths.ResolveTmpDir(null, null, null, @"D:\Videos", "", url2);
+
+        Assert.NotEqual(dir1, dir2);
+    }
 }

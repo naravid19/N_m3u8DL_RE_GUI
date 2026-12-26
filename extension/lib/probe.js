@@ -1,11 +1,11 @@
 /**
- * The one place that fetches a manifest. On demand only — the user clicks
- * "Qualities" on a row. Nothing here runs automatically, because probing every
- * detected stream would mean an unprompted request to every CDN the user's
- * browser touched.
+ * The one place that fetches a manifest. Only the popup calls it: for the tab
+ * the user opened it on, and for a stream of another tab when the user asks.
+ * Nothing here runs in the background, because probing every detected stream
+ * would mean an unprompted request to every CDN the user's browser touched.
  */
 
-import { parseHlsMaster, parseDashManifest } from './manifest.js';
+import { parseHlsMaster, parseDashManifest, parseTiming } from './manifest.js';
 import { parseMssManifest } from './mss.js';
 import { getCachedVariants, setCachedVariants } from './storage.js';
 import { selectParser, describeProbeFailure, detectDrm } from './probe-policy.js';
@@ -22,7 +22,7 @@ const MAX_BYTES = 2 * 1024 * 1024; // 2 MB limit
  * already true: the page that fetched the same manifest moments ago. It
  * inherits that page's origin, referrer policy and first-party cookies.
  */
-async function fetchFromPage(tabId, url, timeoutMs) {
+async function fetchFromPage(tabId, url, timeoutMs, withCookies) {
   try {
     if (typeof chrome === 'undefined' || !chrome?.scripting?.executeScript) {
       return { ok: false, status: 0, error: 'Scripting API unavailable' };
@@ -34,18 +34,23 @@ async function fetchFromPage(tabId, url, timeoutMs) {
     // reason for injecting. The cost is that this runs as page script, so a
     // page that overrides window.fetch could feed a fabricated manifest or
     // detect the probe. Accepted; do not "fix" this to ISOLATED.
-    const [injection] = await chrome.scripting.executeScript({
+    const injected = chrome.scripting.executeScript({
       target: { tabId },
       world: 'MAIN',
-      args: [url, timeoutMs, MAX_BYTES],
-      func: async (target, limit, maxBytes) => {
+      injectImmediately: true, // the default waits until the page has loaded, and some never do
+      args: [url, timeoutMs, MAX_BYTES, withCookies ? 'include' : 'same-origin'],
+      func: async (target, limit, maxBytes, credentials) => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), limit);
         try {
-          const response = await fetch(target, {
-            credentials: 'include',
-            signal: controller.signal
-          });
+          let response;
+          try {
+            response = await fetch(target, { credentials, signal: controller.signal });
+          } catch (err) {
+            if (controller.signal.aborted || credentials !== 'include') throw err;
+            // A host that allows every origin (*) may not get cookies: the browser drops its answer.
+            response = await fetch(target, { signal: controller.signal });
+          }
           if (!response.ok) return { ok: false, status: response.status };
 
           const declared = Number.parseInt(response.headers.get('content-length') || '', 10);
@@ -56,7 +61,7 @@ async function fetchFromPage(tabId, url, timeoutMs) {
           if (!response.body || typeof response.body.getReader !== 'function') {
             const text = await response.text();
             if (text.length > maxBytes) return { ok: false, status: response.status, error: 'TooLarge' };
-            return { ok: true, status: response.status, text };
+            return { ok: true, status: response.status, text, url: response.url };
           }
 
           const reader = response.body.getReader();
@@ -78,7 +83,7 @@ async function fetchFromPage(tabId, url, timeoutMs) {
             text += decoder.decode(chunk, { stream: true });
           }
           text += decoder.decode();
-          return { ok: true, status: response.status, text };
+          return { ok: true, status: response.status, text, url: response.url };
         } catch (err) {
           const msg = String(err && (err.name || err.message));
           return { ok: false, status: 0, error: msg.includes('TooLarge') ? 'TooLarge' : msg };
@@ -88,6 +93,10 @@ async function fetchFromPage(tabId, url, timeoutMs) {
       }
     });
 
+    // The limit inside does not help when the page never runs the script or replaced its fetch.
+    let timer;
+    const tooLong = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs + 1000, [{ result: { ok: false, status: 0, error: 'Timeout' } }]); });
+    const [injection] = await Promise.race([injected, tooLong]).finally(() => clearTimeout(timer));
     return injection?.result ?? { ok: false, status: 0, error: 'Injection failed' };
   } catch (err) {
     return { ok: false, status: 0, error: err.message || 'Script injection error' };
@@ -115,7 +124,7 @@ async function fetchDirect(url, timeoutMs) {
     if (!response.body || typeof response.body.getReader !== 'function') {
       const text = await response.text();
       if (text.length > MAX_BYTES) return { ok: false, status: response.status, error: 'TooLarge' };
-      return { ok: true, status: response.status, text };
+      return { ok: true, status: response.status, text, url: response.url };
     }
 
     const reader = response.body.getReader();
@@ -137,7 +146,7 @@ async function fetchDirect(url, timeoutMs) {
       text += decoder.decode(chunk, { stream: true });
     }
     text += decoder.decode();
-    return { ok: true, status: response.status, text };
+    return { ok: true, status: response.status, text, url: response.url };
   } catch (err) {
     if (err && err.name === 'AbortError') return { ok: false, status: 0, error: 'Timeout' };
     return { ok: false, status: 0, error: String(err && err.message) };
@@ -147,15 +156,19 @@ async function fetchDirect(url, timeoutMs) {
 }
 
 /**
- * Fetches and parses variants for a given manifest stream on demand.
+ * Fetches and parses variants for a given manifest stream.
  * Probes from the page context (inheriting auth/cookies) with direct fallback,
  * caching results in session storage (P9). { fresh: true } skips the cache read,
  * so a Retry is not answered by the failure it is retrying.
- * Returns { variants: Variant[], error: string|null }.
+ * Returns { variants: Variant[], error: string|null, drm, duration, live }.
  */
 export async function probeVariants(stream, tabId = null, options = {}) {
   const fetchPage = options.fetchFromPage ?? fetchFromPage;
   const fetchDirect_ = options.fetchDirect ?? fetchDirect;
+  const remember = async (result) => {
+    await setCachedVariants(stream.url, result).catch((err) => console.debug('[N-RE Stream Bridge] Probe not cached:', err));
+    return result;
+  };
 
   if (!stream || !stream.url) {
     return { variants: [], error: 'Invalid stream' };
@@ -177,7 +190,8 @@ export async function probeVariants(stream, tabId = null, options = {}) {
   const targetTabId = tabId || stream.tabId || null;
 
   if (targetTabId && (options.fetchFromPage || (typeof chrome !== 'undefined' && chrome?.scripting?.executeScript))) {
-    fetchResult = await fetchPage(targetTabId, stream.url, TIMEOUT_MS);
+    // Cookies go along when the page sent them too. Most hosts take none, and would need a second request.
+    fetchResult = await fetchPage(targetTabId, stream.url, TIMEOUT_MS, Boolean(stream.cookie));
   }
 
   // Fall back if tab was closed, inaccessible, or no tabId
@@ -192,47 +206,45 @@ export async function probeVariants(stream, tabId = null, options = {}) {
         directResult
       });
 
-      const failResult = { variants: [], error: errorMsg };
-      try {
-        await setCachedVariants(stream.url, failResult);
-      } catch {}
-      return failResult;
+      return remember({ variants: [], error: errorMsg });
     }
   }
 
   const text = fetchResult.text;
   if (!text || typeof text !== 'string') {
-    const emptyResult = { variants: [], error: 'Empty manifest response' };
-    try {
-      await setCachedVariants(stream.url, emptyResult);
-    } catch {}
-    return emptyResult;
+    return remember({ variants: [], error: 'Empty manifest response' });
   }
 
   // Size guard: accurate byte length (P8) backstop
   const byteLength = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).byteLength : text.length;
   if (byteLength > MAX_BYTES) {
-    const tooLargeResult = { variants: [], error: 'Manifest exceeds maximum size limit (2 MB)' };
-    try {
-      await setCachedVariants(stream.url, tooLargeResult);
-    } catch {}
-    return tooLargeResult;
+    return remember({ variants: [], error: 'Manifest exceeds maximum size limit (2 MB)' });
   }
 
-  const parser = selectParser(stream.kind, text);
-  let variants = [];
-
-  if (parser === 'hls') {
-    variants = parseHlsMaster(text, stream.url);
-  } else if (parser === 'dash') {
-    variants = parseDashManifest(text, stream.url);
-  } else if (parser === 'mss') {
-    variants = parseMssManifest(text, stream.url);
+  // By content alone: a login page behind a .m3u8 address is not a video with one quality.
+  const parse = { hls: parseHlsMaster, dash: parseDashManifest, mss: parseMssManifest }[selectParser(null, text)];
+  if (!parse) {
+    return remember({ variants: [], error: 'The server did not send a manifest' });
   }
 
-  const successResult = { variants, error: null, drm: detectDrm(text) };
-  try {
-    await setCachedVariants(stream.url, successResult);
-  } catch {}
-  return successResult;
+  // After a redirect, the addresses inside are relative to where it ended.
+  const variants = parse(text, fetchResult.url || stream.url);
+  return remember({ variants, error: null, drm: detectDrm(text), ...parseTiming(text) });
+}
+
+/**
+ * What the page's own players know about the files they show: Map of address -> { height, duration }.
+ * It reads the players and sends no request. A frame that refuses scripts is left out.
+ */
+export async function readPagePlayers(tabId) {
+  const frames = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => [...document.querySelectorAll('video, audio')]
+      .filter((el) => el.currentSrc && Number.isFinite(el.duration))
+      .map((el) => [el.currentSrc.split('#')[0], { height: el.videoHeight || null, duration: el.duration }])
+  }).catch((err) => {
+    console.debug('[N-RE Stream Bridge] Players of the page not read:', err);
+    return [];
+  });
+  return new Map(frames.flatMap((frame) => frame.result ?? []));
 }

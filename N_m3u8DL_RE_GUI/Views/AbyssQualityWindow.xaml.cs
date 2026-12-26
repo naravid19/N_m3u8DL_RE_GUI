@@ -14,6 +14,7 @@ public partial class AbyssQualityWindow : Window
     public AbyssQualityWindow(IReadOnlyList<AbyssSource> rankedSources)
     {
         InitializeComponent();
+        Services.ThemeManager.TrackWindow(this);
         List_Qualities.ItemsSource = rankedSources
             .Select(s => new QualityRow(s, AbyssSourceChoice.Describe(s)))
             .ToList();

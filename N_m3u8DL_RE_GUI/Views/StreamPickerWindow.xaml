@@ -1,11 +1,11 @@
 <Window x:Class="N_m3u8DL_RE_GUI.Views.StreamPickerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Choose a stream"
+        Title="{DynamicResource Str_StreamPickerTitle}"
         Height="360" Width="720"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
-        Background="#1C1C22">
+        Background="{DynamicResource CardBrush}">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -22,25 +22,42 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0"
-                   Text="This capture contains more than one stream. Pick the one to download — the first is usually the master playlist."
+                   Text="{DynamicResource Str_StreamPickerPrompt}"
                    TextWrapping="Wrap"
-                   Foreground="{StaticResource TextPrimaryBrush}"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
                    Margin="0,0,0,12"/>
 
         <ListBox Grid.Row="1"
                  x:Name="List_Candidates"
-                 AutomationProperties.Name="Stream candidates found in the capture"
+                 AutomationProperties.Name="{DynamicResource Str_StreamPickerList}"
                  MouseDoubleClick="List_Candidates_MouseDoubleClick"
-                 Background="#141418"
-                 BorderBrush="{StaticResource BorderBrushCustom}"
+                 Background="{DynamicResource SurfaceBrush}"
+                 BorderBrush="{DynamicResource BorderBrushCustom}"
+                 ItemContainerStyle="{StaticResource PickerRowStyle}"
                  HorizontalContentAlignment="Stretch">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Margin="4">
-                        <TextBlock Text="{Binding Kind}" FontWeight="Bold"
-                                   Foreground="{StaticResource AccentTextBrush}"/>
+                        <TextBlock FontWeight="Bold" Foreground="{DynamicResource AccentTextBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="{Binding Kind}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Hls">
+                                            <Setter Property="Text" Value="HLS"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Dash">
+                                            <Setter Property="Text" Value="DASH"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Media">
+                                            <Setter Property="Text" Value="{DynamicResource Str_StreamKindMedia}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <TextBlock Text="{Binding Url}" TextTrimming="CharacterEllipsis"
-                                   Foreground="{StaticResource TextPrimaryBrush}"/>
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
                     </StackPanel>
                 </DataTemplate>
             </ListBox.ItemTemplate>
@@ -48,11 +65,11 @@
 
         <StackPanel Grid.Row="2" Orientation="Horizontal"
                     HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button x:Name="Button_Cancel" Content="Cancel" IsCancel="True"
-                    AutomationProperties.Name="Cancel stream selection"
+            <Button x:Name="Button_Cancel" Content="{DynamicResource Str_StreamPickerCancel}" IsCancel="True"
+                    AutomationProperties.Name="{DynamicResource Str_StreamPickerCancel}"
                     Style="{StaticResource SecondaryButtonStyle}" MinWidth="90"/>
-            <Button x:Name="Button_Use" Content="Use this stream" IsDefault="True"
-                    AutomationProperties.Name="Use the selected stream"
+            <Button x:Name="Button_Use" Content="{DynamicResource Str_StreamPickerUse}" IsDefault="True"
+                    AutomationProperties.Name="{DynamicResource Str_StreamPickerUse}"
                     Click="Button_Use_Click"
                     Style="{StaticResource PrimaryButtonStyle}" MinWidth="130" Margin="8,0,0,0"/>
         </StackPanel>

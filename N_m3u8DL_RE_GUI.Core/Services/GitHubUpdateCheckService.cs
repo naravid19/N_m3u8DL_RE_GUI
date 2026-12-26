@@ -9,6 +9,13 @@ namespace N_m3u8DL_RE_GUI.Core.Services;
 
 public class GitHubUpdateCheckService : IUpdateCheckService
 {
+    /// <summary>A debug build can check and update from a local server; see docs/agents/update-check.ps1.</summary>
+    internal static string Site =>
+#if DEBUG
+        Environment.GetEnvironmentVariable("NRE_UPDATE_SITE") is { Length: > 0 } local ? local :
+#endif
+        "https://github.com";
+
     private static readonly HttpClient SharedClient = new(new HttpClientHandler
     {
         AllowAutoRedirect = false
@@ -43,7 +50,7 @@ public class GitHubUpdateCheckService : IUpdateCheckService
 
         try
         {
-            string requestUrl = $"https://github.com/{owner}/{repo}/releases/latest";
+            string requestUrl = $"{Site}/{owner}/{repo}/releases/latest";
             using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
             request.Headers.UserAgent.ParseAdd($"N_m3u8DL-RE-GUI-UpdateChecker/{currentVersion.ToString(3)}");
 

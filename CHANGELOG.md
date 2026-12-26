@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.9] - 2026-12-26
+
+### Added
+
+- **New layout**: a sidebar with Downloads, New download and Settings pages, and the number of running and queued downloads beside Downloads. On a narrow window it shrinks to icons. New download shows only the link, save folder, save name and what to download; every option moves to a separate Download options view with a plain name, a one-line explanation, a section summary and a count of options changed from the defaults. A problem with the link, the save folder or the live catch-up time shows under the field, and a paste or a file the app cannot use says so on the form, instead of in a message box.
+- **Downloads page**: a first-run starting point that checks the engine, ffmpeg, the browser bridge and optional tools; job rows with a state icon, host and format, size, speed, time left and the engine's last warning or error; an output viewer for the selected row; a confirmation before closing with active downloads; a Discard dialog that names the folder it deletes.
+- **Drag and drop**: dropping files shows what each type will do and only fills in New download.
+- **Tool Check** (was Environment Doctor) shows its results and problems in one table.
+- **Labels above fields, one height**: every text field, list and button has the same height, text starts at the same place in every box, and labels stand above their field on New download. Dialog buttons and lists have the same look as the main window.
+- **Cloudflare bypass, streaming merge** (#7, proposed by @biao-1010): CF Direct streams continuous MPEG-TS segments straight into FFmpeg and falls back to the concat list on a discontinuity, track change, non-advancing timestamps or non-TS segments. The merge writes to a temporary file first.
+- **The app updates itself, in its own folder.** Settings, Updates downloads the new release, checks it against the published SHA-256 checksum and installs it when you press **Restart now** or close the app. Your settings, unfinished downloads and the browser link stay, and the Unpacked Extension Directory inside is updated too. A download that does not match is refused, and if a file cannot be replaced, or the power fails halfway, every file already replaced is put back. An engine or ffmpeg of your own that is newer than the one in the release stays. Before, you had to unzip each release into a new folder, which lost the settings and left the browser on the old extension.
+- **The Cloudflare bypass needs nothing installed.** The release brings its own Python with `curl_cffi`, in the `python` folder beside the app, and the app uses it before any Python of yours. The latest browser fingerprints come with each update of the app. The zip is about 14 MB larger. `python-runtime.ps1` builds the folder from the official files of python.org and PyPI and checks their SHA-256.
+- **Browser extension 1.4.7: Download selected** (#8, proposed by @biao-1010) sends every selected stream to the app as its own download. Each video now has one card with the page title, its length, its qualities as buttons, and the rough size of the download. See `extension/CHANGELOG.md`.
+
+### Fixed
+
+- **A download with more than one video or audio track no longer hangs or fails.** With *Pick the best tracks automatically* off and no track chosen in Media options, the engine waited for a choice in a console the app does not show. The app now tells it to pick the best tracks.
+- **Live recordings no longer disappear.** With *Merge while recording* off, the engine leaves only the parts, and *Delete temp files when done* together with automatic retry then deleted them while the row said "Saved". The same happened with *Skip merge*. The parts now stay, and the row says where they are.
+- **The progress of a download no longer flickers.** The engine reports the video, the sound and the subtitles one by one, and the row showed each report as the progress of the whole job, so the bar, the size and the speed jumped between them several times a second. The row now adds all tracks up, and the bar no longer jumps back when another track reports or an automatic retry starts. For a live recording, which has no end, it follows the number of the engine. "Connecting" goes away as soon as the first data arrives, and a percent sign in a link no longer moves the bar.
+- **Mux into one file** is now on by default, so a stream with separate video and sound gives one video with sound. If you saved your settings before, turn it on yourself. Sound only and subtitles only stay as they are.
+- **A download whose tracks could not be put into one file** counts as saved, and the row says that video and sound are separate files. Before, it was shown as failed and downloaded again. This holds at every log level.
+- **A broken program on the PATH no longer opens a Windows "System Error" window.** The search for a Python with `curl_cffi` tries each Python it finds. A half-removed one, without its DLL, opened that window over the browser and held the download until someone clicked OK. It is skipped now.
+- **The Cloudflare bypass works in a folder with any name.** With a Thai or Chinese letter, for example, in the path of Python, every request failed, because curl could not open its certificate file there.
+- **The log of a Cloudflare download or a batch is readable.** The progress bar and names with, for example, Thai or Japanese letters showed as `â–‘`, because the app read UTF-8 text in the code page of Windows. The log also got one line for every segment; now it gets at most two a second.
+- **The log level no longer changes the result.** At *WARN*, *ERROR* and *OFF* the engine left out its "Done" line, so a finished download could be shown as not muxed, or be downloaded again. The engine now always writes these lines, and the level you pick decides what the app's log shows. The engine's own log file in `Logs` has them too.
+- **The subtitle format you pick is the one you get.** With *SRT* picked, subtitles were saved as `.vtt` unless *Fix subtitle timing* was on, because the engine converts only with that fix. SRT now always uses it. *VTT* was used only for *Subtitles only*; now it is used for every subtitle saved as its own file.
+- **Your own file in *Add files to mux* is no longer deleted.** The engine deleted every file it had put into the video, also a subtitle or sound file of yours. The bundled engine is now the official build of 4 November 2026 (`7849be8`), which keeps them. If you use an engine of your own, update it, or turn on *Keep the separate files*. The new engine also downloads HLS playlists with variables (`#EXT-X-DEFINE`).
+- **The number in *Retries per segment* is the one used.** At 3, the default, and at 0 the app left it out, and the engine tried again 7 times. The default is now 7, so nothing changes unless you typed a number. If you saved your settings before, the box still says 3, and 3 is now what you get.
+- **Cloudflare bypass** has a `firefox` fingerprint, and a capture from Firefox uses it. Chrome, Edge, Brave and Opera use the newest Chrome one, not one of years ago.
+- **Merge while recording** is now on by default, so a live recording gives one video file, also after Stop. A setting you saved before stays as it was.
+- **A Download click in the browser that opens the closed app downloads what you clicked.** The app took the click before it had read its own settings, which then replaced the link. The job failed with *Enter a stream link or file path first*, or, with another link on the clipboard, that other link was downloaded under the name of the video you clicked.
+- **A browser capture start never opens a dialog.** A save name already used by an active job gets the next free name (`Movie (2)`). Every other start problem (engine not found, a bad proxy or key, the Cloudflare checks, an Abyss lookup that fails, or a capture of a download that is already running) puts a Failed job row with the reason instead of a message box. The row keeps the capture as it arrived, even if you open another download while the start waits. Resume on that row, whatever its kind, runs the start again from the form, checks included, so a value you fixed since is used. A capture the app cannot read leaves a Failed row too.
+- **Resume on a failed capture runs once.** A second click while the retry waits starts nothing more. Resume on a row with no link opens New Download, where the error shows.
+- **Resume on a failed Cloudflare row** retries as a Cloudflare download, with the referer, cookie and browser fingerprint it was captured with, even after a later capture changed the bypass box or those fields.
+- **Pasting a cURL or a batch list** clears the job selection, because the form now holds another download. Resume on a failed row then runs that row, not the paste, and keeps the row.
+- **Cloudflare proxy engine**: the job row keeps the link, headers and proxy you started with, and the resume banner names the source host. Before, both showed the local proxy address.
+- **Batch start** names and places its job from the form as it was when you pressed Start, even if you open another download while the list loads. Each line of the batch saves under its own title; before, each line took the previous line's title.
+- **Batch start** also works where Windows is set not to look for programs in the current folder. The list calls the engine by its full path.
+- **Batch list after a capture**: a batch list no longer gets the cookie and headers of the last browser capture.
+- **Temp folder**: a download no longer runs in the temp folder made for the previous one. A temp folder you typed yourself stays.
+- **Resume** keeps the row's track choice, and asks before it starts a download whose save name is in use by another active job.
+- **A quality picked for a Cloudflare stream is used.** In Auto, the direct downloader always took the best quality and dropped the pick without a word. A stream with a chosen track now goes to the proxy engine, which follows it.
+- **Cloudflare proxy engine, result**: a run whose engine reported an error after 100% is no longer shown as done.
+- **Cloudflare proxy engine, DASH**: a manifest with a `BaseURL` inside a `Period`, `AdaptationSet` or `Representation`, or one behind a redirect, now loads its segments from the right address.
+- **Cloudflare bypass, failed merge**: the commands printed for a merge by hand run as they are, and the next merge of the same file clears the `.tmp_merge_*` files a stopped one left. A 404 no longer shows the "Access Denied" advice.
+- **Clear log** no longer brings the old lines back when you select the row again.
+- **Tool Check** says when a check failed, instead of asking for a newer engine, and **Try again** uses the engine path you set.
+- **Screen readers** can reach the fields of the Download options view.
+- **Stop All** no longer starts a queued download while it stops the running ones.
+- **A save name of only dots or spaces** can no longer point the after-download cleanup at the Temp Dir itself. Trailing dots and spaces are trimmed from save names.
+- **Job state races**: stopping a download while another one finishes can no longer leave the job in the wrong state, and captures that arrive while the window closes are ignored.
+- **Settings**: a window that never finished loading no longer writes default settings over the saved ones.
+- **Update notices are about your version.** The browser extension compared GitHub with the release it came with, not with the app you run, so it kept announcing an update for up to a day after you installed it, and a Firefox add-on that had updated itself hid that the app was old. The app now tells the extension its version.
+- **Releases are built by GitHub** from the source on `main`, after all tests pass (`.github/workflows`). `release.ps1` checks the version and the changelogs first.
+- **`publish.bat`** no longer writes an empty `SHA256SUMS.txt` when it is started from PowerShell 7, and stops if a checksum is missing.
+- **Language and theme switches** now update the status bar, the update lines and the pasted-cURL summary.
+- **Display**: the sidebar logo shows again, long links are no longer cut at the bottom of the link box, dialogs keep readable text on hover and selection in the Dark theme, and Settings no longer shows a doubled underscore in `N_m3u8DL-RE`.
+
+### Security
+
+- **Browser extension: limit which cookies go to stream hosts.** Only `cf_clearance` is taken from the page's cookie jar.
+
+---
+
+## [2.1.8] - 2026-10-24
+
+### Fixed
+
+- **Prevent localized `(Default)` option from leaking into CLI arguments (#6)**:
+  - Fixed an issue where running downloads with the UI language set to Simplified Chinese (`zh-CN`) or Traditional Chinese (`zh-TW`) failed immediately with `Argument '(默认)' not recognized` for `--ui-language` and `Cannot parse argument '(默认)' for option '--custom-hls-method'`.
+  - Replaced hardcoded string equality `value == "(Default)"` in `MainWindow.GetComboValue` with index position checking (`combo.SelectedIndex <= 0`), ensuring the default option is always recognized as unset (`null`) regardless of UI localization language.
+  - Added unit test guards `MainWindowGuardTests.GetComboValue_ComparesPositionNotLocalizedText` and `ArgsBuilderTests.Build_WhenCustomHlsMethodAndUiLanguageAreNull_ShouldOmitFlags`.
+
+- **Browser Extension Popup UX & Animation Refinements**:
+  - Aligned popup styling with the Stream Bridge visual palette.
+  - Restored listening scan animation for users with reduced motion preferences (`popup.css`).
+  - Smoothed "App not found" banner toast notification and snooze behavior.
+
+---
+
 ## [2.1.7] - 2026-10-16
 
 ### Changed
@@ -325,7 +405,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **420px Adaptive UI & Grouping**: Neatly groups "All Recent" streams by origin domain, adds prominent primary card styling, two-line URL display (filename top, path bottom), roving keyboard navigation (Space/Enter/Arrows), and WCAG AA contrast compliance.
 - **Native Abyss / Hydrax Stream Downloader (`N_m3u8DL_RE_GUI.Core.Abyss`)**:
   - Implemented pure C# crypto engine (`AbyssCrypto`) supporting AES-CTR (Counter Mode 128-bit block feedback), MD5 key derivation (string & byte-mapped numeric), and Double-Base64 chunk token encoding with **zero external dependencies**.
-  - Created `AbyssMetadataFetcher` with dual-engine architecture: in-process `HttpClient` with automatic fallback to native `curl.exe` and DNS-over-HTTPS (`1.1.1.1`) to transparently bypass Cloudflare Managed Challenges / JA3-JA4 TLS fingerprint filters on Abyss hosts (`abysscdn.com`, `playhydrax.com`, `zplayer.io`, `short.ink`, `abyss.to`).
+  - Created `AbyssMetadataFetcher` with dual-engine architecture: in-process `HttpClient` with automatic fallback to native `curl.exe` and DNS-over-HTTPS (`1.1.1.1`) to transparently bypass Cloudflare Managed Challenges / JA3-JA4 TLS fingerprint filters on Abyss hosts.
   - Added `HeaderParser` (`N_m3u8DL_RE_GUI.Core.Capture`) supporting multi-line, cURL `-H`, and pipe-delimited headers, dynamically propagating custom `Referer` and `User-Agent` credentials to both metadata fetch and 2MB chunk segment downloads.
   - Created `AbyssDownloadService` for concurrent 2MB chunk downloading with `SemaphoreSlim` rate limiting, transient failure retries, live speed & ETA reporting, and automatic byte reassembly into continuous `.mp4` video files.
   - Wired direct Abyss stream handling into `MainWindow`: pasting an Abyss link automatically triggers metadata extraction, selects the optimal resolution, tracks progress in the GUI progress bar & log view, and supports cancellation via the Stop button.
@@ -662,6 +742,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Date       | Highlights                                                |
 | ------- | ---------- | --------------------------------------------------------- |
+| 2.1.9   | 2026-12-26 | New three-page layout, updates inside the app, bundled Python for the Cloudflare bypass, steady progress, newer engine, extension v1.4.7 with one card per video |
+| 2.1.8   | 2026-10-24 | Fix localized "(Default)" CLI arguments (#6), extension popup UX and animation polish |
 | 2.1.7   | 2026-10-16 | Multi-job scheduler, themes and log viewer, Environment Doctor, new engine flags, extension v1.4.6, shutdown and discard safety fixes |
 | 2.1.6   | 2026-10-03 | Firefox extension & native host support, Extension v1.4.5 UX polish, breakaway process tree, isolated release hierarchy & SHA-256 checksums, Capture Contract v2, Abyss quality picker, GUI in English / 简体中文 / 繁體中文, Cloudflare proxy and direct-engine fixes, Cloudflare runner and Python probe moved into Core, 1,366 total tests |
 | 2.1.5   | 2026-08-23 | Resume download, SSOT versioning, honest update checks, Abyss downloader, Browser Extension v1.3.0, 969 total tests |
@@ -674,6 +756,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 | 1.1.0   | 2026-01-13 | Stream settings refactor                                  |
 | 1.0.0   | 2025-08-05 | Initial release                                           |
 
-[Unreleased]: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/v2.1.6...HEAD
-[2.1.6]: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/v2.1.5...v2.1.6
+[Unreleased]: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/v2.1.9...HEAD
+[2.1.9]: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/v2.1.8...v2.1.9
+[2.1.8]: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/v2.1.7...v2.1.8
+[2.1.7]: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/v2.1.6...v2.1.7
 [2.1.5]: https://github.com/naravid19/N_m3u8DL_RE_GUI/compare/v2.1.4...v2.1.5

@@ -128,6 +128,22 @@ public class ArgsBuilderQuotingTests
     }
 
     [Fact]
+    public void Build_WithCookiesFilePathHavingSpacesAndTrailingBackslash_ShouldRoundTripCorrectly()
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            CookiesFile = @"C:\my cookies\sub dir\"
+        };
+
+        var parsed = Win32CommandLine.Parse("prog " + ArgsBuilder.Build(options));
+
+        var idx = Array.IndexOf(parsed, "--cookies");
+        Assert.True(idx >= 0);
+        Assert.Equal(@"C:\my cookies\sub dir\", parsed[idx + 1]);
+    }
+
+    [Fact]
     public void Build_WithHeadersContainingQuotes_ShouldKeepEachHeaderAsOneArgument()
     {
         var options = new DownloadOptions

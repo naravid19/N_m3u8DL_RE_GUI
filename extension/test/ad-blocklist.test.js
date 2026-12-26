@@ -23,7 +23,7 @@ test('isAdCdnUrl returns false for legitimate media and streaming CDNs', () => {
   assert.equal(isAdCdnUrl('https://cdn.example.com/videos/master.m3u8'), false);
   assert.equal(isAdCdnUrl('https://manifest.googlevideo.com/api/manifest/hls_variant/playlist.m3u8'), false);
   assert.equal(isAdCdnUrl('https://cf-vod.kaltura.com/hls/p/123/master.m3u8'), false);
-  assert.equal(isAdCdnUrl('https://stream.akamaized.net/live/master.mpd'), false);
+  assert.equal(isAdCdnUrl('https://stream.example.net/live/master.mpd'), false);
   assert.equal(isAdCdnUrl('https://fastly.example.com/movie.mp4'), false);
   assert.equal(isAdCdnUrl(''), false);
   assert.equal(isAdCdnUrl(null), false);

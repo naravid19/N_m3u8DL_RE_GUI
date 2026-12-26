@@ -11,21 +11,23 @@ test('Retry probes again instead of replaying the cached failure', () => {
   // probeVariants caches a failure for 30 s, so a plain re-probe answered Retry
   // with the very error it was retrying.
   assert.match(
-    bodyOf('renderQualitiesPanel'),
+    bodyOf('renderQualities'),
     /retryBtn\.addEventListener\('click', \(\) => loadQualities\([^;]*\{ fresh: true \}\)\)/
   );
   assert.match(bodyOf('loadQualities'), /probeVariants\(item, tabId, \{ fresh \}\)/);
 });
 
-test('a probe that finishes after a re-render paints the panel now on screen', () => {
+test('a probe that finishes after a re-render paints the card now on screen', () => {
   // A detection can re-render the list while a probe (up to 8 s) is in flight. The
-  // panel the probe started with is then detached, and the new one for the same
-  // stream kept showing the loading skeleton until some unrelated re-render.
-  // loadQualities never paints a panel it captured before the await; paintQualities
-  // looks up whichever panel is on screen for the stream now.
-  assert.doesNotMatch(bodyOf('loadQualities'), /renderQualitiesPanel\(/);
-  assert.match(bodyOf('loadQualities'), /paintQualities\(item\)/);
-  assert.match(bodyOf('paintQualities'), /qualitiesPanels\.get\(item\.url\)/);
-  assert.match(bodyOf('paintQualities'), /\.isConnected/);
-  assert.match(popup, /qualitiesPanels\.set\(item\.url, qualitiesPanel\)/);
+  // card the probe started with is then detached, so loadQualities paints none it
+  // captured: it goes by way of the list, which knows the card on screen now.
+  assert.doesNotMatch(bodyOf('loadQualities'), /renderQualities\(/);
+  assert.match(bodyOf('loadQualities'), /renderStreams\(\{ rebuild: false \}\)/);
+  assert.match(popup, /cardUpdates\.set\(item\.url, showFacts\)/);
+});
+
+test('manifests are read after the paint, and only for the tab in use', () => {
+  const body = bodyOf('renderStreams');
+  assert.ok(body.indexOf('paint(data') > 0 && body.indexOf('paint(data') < body.indexOf('readUnknown('));
+  assert.match(body, /if \(currentView === 'current'\) \{\s*readUnknown\(/);
 });

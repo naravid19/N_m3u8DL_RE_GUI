@@ -280,15 +280,18 @@ cf_dl_*.bat
 test.txt
 /tools
 # Planning and scratch documentation kept local only, along with the agent-skill
-# config under docs/agents/, the AGENTS.md pointing at it, and the CONTEXT.md
+# config under docs/agents/, the AGENTS.md pointing at it, and the GLOSSARY.md
 # glossary those skills maintain -- all of it is local tooling setup, not
 # something a user of this project needs to see.
 /docs/
 /AGENTS.md
-/CONTEXT.md
+/GLOSSARY.md
 /references
 /graphify-out
 /.impeccable
+
+# Python tests for m3u8_cf_bypass.py: kept on the developer's machine, not published.
+/tests/
 
 # Generated from Directory.Build.props on every build — never hand-edit.
 /extension/suite-version.json

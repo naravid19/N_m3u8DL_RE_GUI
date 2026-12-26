@@ -29,6 +29,13 @@ test('the manifest declares the browser floor the code actually needs', () => {
   );
 });
 
+test('every shipped script is valid UTF-8', () => {
+  // A stray cp1252 byte shows as a replacement character, and browsers refuse
+  // such a file as a content script.
+  const strict = new TextDecoder('utf-8', { fatal: true });
+  for (const file of shippedScripts()) assert.doesNotThrow(() => strict.decode(readFileSync(file)), file);
+});
+
 test('no shipped script uses import attributes', () => {
   // `with { type: 'json' }` is Chrome 123+. It raised the floor by 12 versions
   // for one JSON file that a plain ES module holds just as well, and nothing

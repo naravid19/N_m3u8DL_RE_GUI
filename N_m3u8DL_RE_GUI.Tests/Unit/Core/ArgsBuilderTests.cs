@@ -1,3 +1,4 @@
+#nullable enable
 using N_m3u8DL_RE_GUI.Core;
 using Xunit;
 
@@ -30,6 +31,94 @@ public class ArgsBuilderTests
         Assert.Contains("--save-dir \"C:\\Downloads\"", result);
         Assert.Contains("--save-name \"MyVideo\"", result);
         Assert.Contains($"--thread-count {NonDefaultThreadCount}", result);
+    }
+
+    [Fact]
+    public void Build_WithCookiesFileAndLiveIdleTimeout_ShouldIncludeFlags()
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            CookiesFile = @"C:\a b\c.txt",
+            LiveIdleTimeout = 30
+        };
+
+        var result = ArgsBuilder.Build(options);
+
+        Assert.Contains("--cookies \"C:\\a b\\c.txt\"", result);
+        Assert.Contains("--live-idle-timeout 30", result);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", 0)]
+    [InlineData("   ", -1)]
+    public void Build_WithEmptyOrZeroCookiesAndIdleTimeout_ShouldOmitFlags(string? cookiesFile, int? idleTimeout)
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            CookiesFile = cookiesFile,
+            LiveIdleTimeout = idleTimeout
+        };
+
+        var result = ArgsBuilder.Build(options);
+
+        Assert.DoesNotContain("--cookies", result);
+        Assert.DoesNotContain("--live-idle-timeout", result);
+    }
+
+    [Fact]
+    public void Build_WithVodDropPartsInterfaceAndLiveCatchup_ShouldIncludeFlags()
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            VodDropParts = "0,2-4",
+            NetworkInterface = "eth1",
+            LiveCatchup = "01:00:00"
+        };
+
+        var result = ArgsBuilder.Build(options);
+
+        Assert.Contains("--vod-drop-parts \"0,2-4\"", result);
+        Assert.Contains("--interface \"eth1\"", result);
+        Assert.Contains("--live-catchup \"01:00:00\"", result);
+    }
+
+    [Fact]
+    public void Build_WithInterfaceContainingSpaces_ShouldQuoteValue()
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            NetworkInterface = "Ethernet 2"
+        };
+
+        var result = ArgsBuilder.Build(options);
+
+        Assert.Contains("--interface \"Ethernet 2\"", result);
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("", "", "")]
+    [InlineData("   ", "   ", "   ")]
+    public void Build_WithEmptyPlan3Options_ShouldOmitFlags(string? vodParts, string? iface, string? catchup)
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            VodDropParts = vodParts,
+            NetworkInterface = iface,
+            LiveCatchup = catchup
+        };
+
+        var result = ArgsBuilder.Build(options);
+
+        Assert.DoesNotContain("--vod-drop-parts", result);
+        Assert.DoesNotContain("--interface", result);
+        Assert.DoesNotContain("--live-catchup", result);
     }
 
     [Fact]
@@ -87,6 +176,22 @@ public class ArgsBuilderTests
         Assert.Contains("--custom-hls-key \"my-key\"", result);
         Assert.Contains("--custom-hls-iv \"my-iv\"", result);
         Assert.Contains("--key-text-file \"C:\\keys\\keys.txt\"", result);
+    }
+
+    [Fact]
+    public void Build_WhenCustomHlsMethodAndUiLanguageAreNull_ShouldOmitFlags()
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            CustomHLSMethod = null,
+            UILanguage = null
+        };
+
+        var result = ArgsBuilder.Build(options);
+
+        Assert.DoesNotContain("--custom-hls-method", result);
+        Assert.DoesNotContain("--ui-language", result);
     }
 
     [Fact]
@@ -189,6 +294,18 @@ public class ArgsBuilderTests
         Assert.Contains("--http-request-timeout 200", result);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(7)]
+    public void Build_AlwaysSendsTheRetryCount(int retries)
+    {
+        // The engine's own default moved from 3 to 7, so a count left out is not the one on screen.
+        var result = ArgsBuilder.Build(new DownloadOptions { DownloadRetryCount = retries });
+
+        Assert.Contains($"--download-retry-count {retries}", result);
+    }
+
     [Fact]
     public void Build_WithNullInput_ShouldHandleGracefully()
     {
@@ -225,23 +342,26 @@ public class ArgsBuilderTests
         Assert.Contains("--sub-format VTT", result);
     }
 
-    [Fact]
-    public void Build_WithSubFormatButNotSubOnly_ShouldNotIncludeSubFormat()
+    // Checked with engine 0.6.0: it writes .srt only with its subtitle fix on, and takes SRT when no
+    // format is given. So each row is what the engine needs to save the picked format.
+    [Theory]
+    [InlineData("SRT", false, false, " --sub-format SRT --auto-subtitle-fix ")]
+    [InlineData("SRT", false, true, " --sub-format SRT --auto-subtitle-fix ")]
+    [InlineData("srt", false, false, " --sub-format SRT --auto-subtitle-fix ")]
+    [InlineData("VTT", true, false, " --sub-format VTT --auto-subtitle-fix ")]
+    [InlineData("VTT", false, false, " --sub-format VTT --auto-subtitle-fix false ")]
+    public void Build_SendsWhatThePickedSubtitleFormatNeeds(string format, bool fixTiming, bool subOnly, string expected)
     {
-        // Arrange
-        var options = new DownloadOptions
+        var result = ArgsBuilder.Build(new DownloadOptions
         {
             Input = "https://example.com/video.m3u8",
-            SubOnly = false,
-            SubFormat = "VTT"
-        };
+            SubFormat = format,
+            AutoSubtitleFix = fixTiming,
+            SubOnly = subOnly
+        });
 
-        // Act
-        var result = ArgsBuilder.Build(options);
-
-        // Assert
-        Assert.DoesNotContain("--sub-only", result);
-        Assert.DoesNotContain("--sub-format", result);
+        Assert.Contains(expected, result + " ");
+        Assert.Equal(expected.EndsWith("false "), (result + " ").Contains("--auto-subtitle-fix false "));
     }
 
     [Fact]
@@ -343,6 +463,29 @@ public class ArgsBuilderTests
 
         // Assert
         Assert.Contains("--mux-after-done format=mp4:muxer=ffmpeg:keep=true", result);
+    }
+
+    // The engine puts whatever it saved into the video container, so a subtitle came out as an
+    // .mp4 without a picture (engine 0.6.0). One kind of track has nothing to be joined with.
+    [Theory]
+    [InlineData(true, null, null, false)]
+    [InlineData(false, ".*", null, false)]
+    [InlineData(false, "all", null, false)]
+    [InlineData(false, "res=720", null, true)]
+    [InlineData(false, ".*", "path=C:/sub.srt", true)]
+    public void Build_JoinsOnlyWhenThereIsSomethingToJoin(bool subOnly, string? dropVideo, string? import, bool joins)
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://example.com/video.m3u8",
+            MuxAfterDone = true,
+            MuxFormat = "mp4",
+            SubOnly = subOnly,
+            DropVideo = dropVideo,
+            MuxImport = import
+        };
+
+        Assert.Equal(joins, ArgsBuilder.Build(options).Contains("--mux-after-done"));
     }
 
     [Fact]
@@ -523,6 +666,63 @@ public class ArgsBuilderTests
     }
 
     [Fact]
+    public void Build_CfRefererWithoutRefererHeader_PassesItToTheEngine()
+    {
+        // The browser-capture flow puts the player page in CfReferer; the engine needs
+        // the same Referer or a Referer-checking CDN answers its segment requests with 403.
+        var options = new DownloadOptions
+        {
+            Input = "https://cdn.example.com/a.m3u8",
+            Headers = "Cookie: a=b",
+            CfReferer = "https://site.example.com/ep/1/"
+        };
+
+        var args = ArgsBuilder.Build(options);
+
+        Assert.Contains("-H \"Referer: https://site.example.com/ep/1/\"", args);
+        Assert.Contains("-H \"Cookie: a=b\"", args);
+    }
+
+    [Theory]
+    [InlineData("referer: https://other.example.com/")]
+    [InlineData("Referer: https://other.example.com/\nCookie: a=b")]
+    public void Build_ExplicitRefererHeader_WinsOverCfReferer(string headers)
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://cdn.example.com/a.m3u8",
+            Headers = headers,
+            CfReferer = "https://site.example.com/ep/1/"
+        };
+
+        var args = ArgsBuilder.Build(options);
+
+        Assert.DoesNotContain("site.example.com", args);
+    }
+
+    [Fact]
+    public void Build_RefererRuleForInputHost_PassesItToTheEngine()
+    {
+        var rules = new Dictionary<string, string> { ["cdn.example.com"] = "https://site.example.com/" };
+        var options = new DownloadOptions { Input = "https://v1.cdn.example.com/a.m3u8" };
+
+        Assert.Contains("-H \"Referer: https://site.example.com/\"", ArgsBuilder.Build(options, rules));
+        Assert.DoesNotContain("Referer", ArgsBuilder.Build(new DownloadOptions { Input = "https://other.example.org/a.m3u8" }, rules));
+    }
+
+    [Fact]
+    public void Build_BlankCfReferer_AddsNoRefererHeader()
+    {
+        var options = new DownloadOptions
+        {
+            Input = "https://cdn.example.com/a.m3u8",
+            CfReferer = "  "
+        };
+
+        Assert.DoesNotContain("Referer", ArgsBuilder.Build(options));
+    }
+
+    [Fact]
     public void Build_HeadersSeparatedByPipe_StillWorkForExistingConfigs()
     {
         var options = new DownloadOptions
@@ -550,5 +750,32 @@ public class ArgsBuilderTests
 
         Assert.DoesNotContain("-H \"\"", args);
         Assert.Equal(2, args.Split("-H ").Length - 1);
+    }
+
+    // The engine runs without a window, so nobody can answer its stream picker: with nothing
+    // selected it waits forever on any stream that has more than one track.
+    [Fact]
+    public void Build_WithNoTrackChoice_PicksTheBestInsteadOfWaitingForInput()
+    {
+        Assert.Contains(" --auto-select", ArgsBuilder.Build(new DownloadOptions { Input = "https://cdn.example.com/master.m3u8" }));
+        // Dropping tracks selects none, so the engine would still ask.
+        Assert.Contains(" --auto-select", ArgsBuilder.Build(new DownloadOptions { Input = "https://cdn.example.com/master.m3u8", DropSubtitle = "lang=en" }));
+    }
+
+    [Fact]
+    public void Build_WithATrackChoice_DoesNotOverrideItWithAutoSelect()
+    {
+        // --auto-select wins over every --select-*, so adding it would ignore the user's choice.
+        foreach (var options in new[]
+                 {
+                     new DownloadOptions { SelectVideo = "res=1080*" },
+                     new DownloadOptions { SelectAudio = "best" },
+                     new DownloadOptions { SelectSubtitle = "all" },
+                     new DownloadOptions { SubOnly = true },
+                 })
+        {
+            options.Input = "https://cdn.example.com/master.m3u8";
+            Assert.DoesNotContain("--auto-select", ArgsBuilder.Build(options));
+        }
     }
 }

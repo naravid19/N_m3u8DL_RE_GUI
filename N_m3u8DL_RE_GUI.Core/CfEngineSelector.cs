@@ -13,13 +13,14 @@ public static class CfEngineSelector
 {
     /// <summary>
     /// True when the run should go through the local reverse proxy + RE
-    /// (DASH/MSS/anything CENC-keyed), false for the direct HLS downloader.
+    /// (DASH/MSS/anything CENC-keyed, or a picked track), false for the direct HLS downloader.
     /// A pinned engine tag ("direct" / "proxy") always wins; "auto" applies
     /// the decision table: HLS with no key stays on the fast direct path,
     /// everything else — DASH, MSS, unrecognised URLs, or HLS with a key
-    /// supplied — needs the general-purpose proxy+RE path.
+    /// supplied — needs the general-purpose proxy+RE path. So does any track filter: the
+    /// direct downloader always takes the best rendition and would drop the user's pick.
     /// </summary>
-    public static bool ShouldUseProxy(string? engineTag, CapturedStreamKind kind, bool hasKey)
+    public static bool ShouldUseProxy(string? engineTag, CapturedStreamKind kind, bool hasKey, params string?[] trackFilters)
     {
         if (engineTag == "direct")
             return false;
@@ -27,6 +28,7 @@ public static class CfEngineSelector
             return true;
 
         // auto (or unrecognised tag — fail toward the engine that works for more cases)
-        return !(kind == CapturedStreamKind.Hls && !hasKey);
+        var picksTrack = trackFilters.Any(f => !string.IsNullOrWhiteSpace(f) && f.Trim() != "best");
+        return !(kind == CapturedStreamKind.Hls && !hasKey && !picksTrack);
     }
 }

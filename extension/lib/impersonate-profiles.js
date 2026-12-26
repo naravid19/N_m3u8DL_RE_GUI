@@ -1,30 +1,20 @@
-﻿/**
+/**
  * User-Agent patterns mapped to the curl_cffi fingerprints the GUI offers.
  *
  * An ES module rather than a JSON import: `with { type: 'json' }` is Chrome
  * 123+, and needing it for one static table pushed the whole extension's
  * browser floor up by twelve versions for no functional gain.
  *
- * Edge is matched before Chrome because an Edge User-Agent contains both
- * tokens; reordering these silently downgrades every Edge user to a Chrome
- * fingerprint. The profiles within each entry run highest-version-first, and
- * the first whose minVersion is met wins.
+ * `chrome` and `firefox` follow the installed curl_cffi; a numbered profile stays
+ * the browser of its year. Chrome, Edge, Brave and Opera are not listed: they
+ * share one TLS stack, and `chrome`, the fallback, is the closest to all of them.
+ * The profiles within each entry run highest-version-first, and the first whose
+ * minVersion is met wins.
  */
 export const PROFILES = [
   {
-    pattern: 'Edg/(\\d+)',
-    profiles: [
-      { minVersion: 100, impersonate: 'edge101' },
-      { minVersion: 0, impersonate: 'chrome' }
-    ]
-  },
-  {
-    pattern: 'Chrome/(\\d+)',
-    profiles: [
-      { minVersion: 130, impersonate: 'chrome131' },
-      { minVersion: 110, impersonate: 'chrome120' },
-      { minVersion: 0, impersonate: 'chrome' }
-    ]
+    pattern: 'Firefox/(\\d+)',
+    profiles: [{ minVersion: 0, impersonate: 'firefox' }]
   },
   {
     pattern: 'Version/(\\d+).*Safari',

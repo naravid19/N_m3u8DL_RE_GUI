@@ -59,11 +59,19 @@ public class CfProxyHostTests
     {
         // 30k lines is far beyond an OS pipe buffer. Undrained, the script blocks in Write-Output
         // and never reaches ReadLine, so closing stdin cannot end it and only the kill would.
+        // The marker on stderr comes after the loop, so it arrives only if stdout was drained.
+        // Waiting for it keeps the loop's own run time (about 6 s idle, more under a full
+        // suite) out of the shutdown timing below.
+        var lines = new ConcurrentQueue<string>();
         var result = await CfProxyHost.StartAsync(
-            Script($"Write-Output '{Ready}'; 1..30000 | ForEach-Object {{ Write-Output ('debug ' + $_) }}; [Console]::In.ReadLine() | Out-Null"),
-            _ => { }, ReadyWait, CancellationToken.None, TimeSpan.FromSeconds(15));
+            Script($"Write-Output '{Ready}'; 1..30000 | ForEach-Object {{ Write-Output ('debug ' + $_) }}; [Console]::Error.WriteLine('drained'); [Console]::In.ReadLine() | Out-Null"),
+            lines.Enqueue, ReadyWait, CancellationToken.None, TimeSpan.FromSeconds(15));
 
         Assert.Equal(CfProxyStartStatus.Ready, result.Status);
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (!lines.Contains("drained") && DateTime.UtcNow < deadline)
+            await Task.Delay(50);
+        Assert.True(lines.Contains("drained"), "the proxy is still writing: its stdout is not drained");
         var stopwatch = Stopwatch.StartNew();
         await result.Host!.DisposeAsync();
 

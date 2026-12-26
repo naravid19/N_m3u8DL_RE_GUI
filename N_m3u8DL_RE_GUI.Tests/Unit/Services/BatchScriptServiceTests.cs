@@ -12,6 +12,34 @@ namespace N_m3u8DL_RE_GUI.Tests.Unit.Services;
 public class BatchScriptServiceTests
 {
     [Fact]
+    public void CountItems_MatchesWhatABatchRunStarts()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("batch-count-test");
+        try
+        {
+            // Folder: only .m3u8 and .mpd files run
+            File.WriteAllText(Path.Combine(tempDir.FullName, "a.m3u8"), "x");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "b.MPD"), "x");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "c.m3u8"), "x");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "notes.txt"), "x");
+            Assert.Equal(3, BatchScriptService.CountItems(tempDir.FullName));
+
+            // List file: blank, comment and invalid lines do not run
+            var list = Path.Combine(tempDir.FullName, "list.txt");
+            File.WriteAllLines(list, new[] { "https://example.com/1.m3u8", "", "# note", "invalid line", "https://example.com/2.m3u8" });
+            Assert.Equal(2, BatchScriptService.CountItems(list));
+
+            Assert.Equal(0, BatchScriptService.CountItems(Path.Combine(tempDir.FullName, "missing.txt")));
+            Assert.Equal(0, BatchScriptService.CountItems(null));
+            Assert.Equal(0, BatchScriptService.CountItems("  "));
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void IsBatchInput_ShouldMatchLegacyConditions()
     {
         var service = new BatchScriptService();
@@ -41,10 +69,10 @@ public class BatchScriptServiceTests
         var service = new BatchScriptService();
 
         await Assert.ThrowsAsync<ArgumentException>("inputPath", () =>
-            service.BuildScriptAsync("", "exe.exe", _ => Task.FromResult("t"), _ => ""));
+            service.BuildScriptAsync("", "exe.exe", _ => Task.FromResult("t"), (_, _) => ""));
 
         await Assert.ThrowsAsync<ArgumentException>("exePath", () =>
-            service.BuildScriptAsync("valid.txt", "", _ => Task.FromResult("t"), _ => ""));
+            service.BuildScriptAsync("valid.txt", "", _ => Task.FromResult("t"), (_, _) => ""));
     }
 
     [Fact]
@@ -67,8 +95,7 @@ public class BatchScriptServiceTests
                 inputPath: tempDir.FullName,
                 exePath: @"C:\Tools\N_m3u8DL-RE.exe",
                 resolveTitleAsync: input => Task.FromResult("Title-" + Path.GetFileNameWithoutExtension(input)),
-                buildArgsForInput: _ => "--test 100%",
-                onTitleResolved: title => resolvedTitles.Add(title));
+                buildArgsForInput: (_, title) => { resolvedTitles.Add(title); return "--test 100%"; });
 
             var lines = result.Content
                 .Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
@@ -92,6 +119,28 @@ public class BatchScriptServiceTests
     }
 
     [Fact]
+    public async Task BuildScriptAsync_NamesTheEngineByItsFullPath()
+    {
+        // The engine field holds a bare name on a first run. cmd.exe does not look in the current
+        // folder for it when NoDefaultCurrentDirectoryInExePath is set, so every item failed.
+        var tempDir = Directory.CreateTempSubdirectory("batch-exe");
+        try
+        {
+            var list = Path.Combine(tempDir.FullName, "list.txt");
+            File.WriteAllText(list, "one,https://cdn.example.com/a.m3u8");
+
+            var result = await new BatchScriptService().BuildScriptAsync(
+                list, "N_m3u8DL-RE.exe", _ => Task.FromResult("t"), (_, _) => "--x");
+
+            Assert.Contains($"\"{Path.Combine(Environment.CurrentDirectory, "N_m3u8DL-RE.exe")}\" --x", result.Content);
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task BuildScriptAsync_ShouldGenerateUniqueFilePathPerCall()
     {
         var service = new BatchScriptService();
@@ -101,8 +150,8 @@ public class BatchScriptServiceTests
 
         try
         {
-            var result1 = await service.BuildScriptAsync(txtPath, @"C:\exe.exe", _ => Task.FromResult("t"), _ => "");
-            var result2 = await service.BuildScriptAsync(txtPath, @"C:\exe.exe", _ => Task.FromResult("t"), _ => "");
+            var result1 = await service.BuildScriptAsync(txtPath, @"C:\exe.exe", _ => Task.FromResult("t"), (_, _) => "");
+            var result2 = await service.BuildScriptAsync(txtPath, @"C:\exe.exe", _ => Task.FromResult("t"), (_, _) => "");
 
             Assert.NotEqual(result1.FilePath, result2.FilePath);
         }
@@ -128,7 +177,7 @@ public class BatchScriptServiceTests
                 inputPath: tempDir.FullName,
                 exePath: @"C:\Tools\N_m3u8DL-RE.exe",
                 resolveTitleAsync: input => Task.FromResult("Title-" + Path.GetFileNameWithoutExtension(input)),
-                buildArgsForInput: input => $"--input \"{input}\"");
+                buildArgsForInput: (input, _) => $"--input \"{input}\"");
 
             var titleLines = result.Content
                 .Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
@@ -164,7 +213,7 @@ public class BatchScriptServiceTests
                     resolverCallCount++;
                     return Task.FromResult("ShouldNotBeUsed");
                 },
-                buildArgsForInput: _ => "--test");
+                buildArgsForInput: (_, _) => "--test");
 
             Assert.Contains("TITLE \"[1/1] - episode_01\"", result.Content);
             Assert.Equal(0, resolverCallCount);
@@ -201,7 +250,7 @@ public class BatchScriptServiceTests
                     resolverCallCount++;
                     return Task.FromResult("Auto-Title");
                 },
-                buildArgsForInput: _ => "--arg 9%");
+                buildArgsForInput: (_, _) => "--arg 9%");
 
             Assert.Contains("TITLE \"[1/2] - Episode 1\"", result.Content);
             Assert.Contains("TITLE \"[2/2] - Auto-Title\"", result.Content);
@@ -233,7 +282,7 @@ public class BatchScriptServiceTests
                 inputPath: txtPath,
                 exePath: @"C:\Tools\N_m3u8DL-RE.exe",
                 resolveTitleAsync: _ => Task.FromResult(string.Empty),
-                buildArgsForInput: _ => "--arg");
+                buildArgsForInput: (_, _) => "--arg");
 
             Assert.Contains("TITLE \"[1/1] - Episode '100%%'\"", result.Content);
         }
@@ -258,7 +307,7 @@ public class BatchScriptServiceTests
                 inputPath: txtPath,
                 exePath: @"C:\Tools\N_m3u8DL-RE.exe",
                 resolveTitleAsync: _ => throw new InvalidOperationException("HTTP Timeout"),
-                buildArgsForInput: _ => "--arg");
+                buildArgsForInput: (_, _) => "--arg");
 
             Assert.Contains(targetUrl, result.Content);
         }
@@ -304,9 +353,9 @@ public class BatchScriptServiceTests
         {
             var service = new BatchScriptService();
             var fromDirectory = await service.BuildScriptAsync(
-                directory, @"C:\re.exe", _ => Task.FromResult("t"), _ => "--args");
+                directory, @"C:\re.exe", _ => Task.FromResult("t"), (_, _) => "--args");
             var fromTextFile = await service.BuildScriptAsync(
-                textFile, @"C:\re.exe", _ => Task.FromResult("t"), _ => "--args");
+                textFile, @"C:\re.exe", _ => Task.FromResult("t"), (_, _) => "--args");
 
             static string Preamble(string script) =>
                 string.Join("\n", script.Split('\n').Take(3).Select(l => l.TrimEnd('\r')));

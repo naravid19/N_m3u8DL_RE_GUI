@@ -67,6 +67,31 @@ public static class NativeHostManifest
         }, new JsonSerializerOptions { WriteIndented = true });
 
     /// <summary>
+    /// Answer to the popup's probe: this app's version, and that of the extension in its folder.
+    /// The two update separately, so only the app can tell the extension which of them is behind.
+    /// </summary>
+    /// <param name="app">Version of this app.</param>
+    /// <param name="extensionManifest">Text of extension-chrome\manifest.json; null when there is none.</param>
+    public static string BuildPingReply(Version? app, string? extensionManifest, bool running)
+    {
+        string? extension = null;
+        if (extensionManifest is not null)
+        {
+            try
+            {
+                using var manifest = JsonDocument.Parse(extensionManifest);
+                extension = manifest.RootElement.GetProperty("version").GetString();
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                // A damaged manifest must not make the app look absent.
+                System.Diagnostics.Trace.WriteLine($"[NativeHost] extension-chrome\\manifest.json has no version: {ex.Message}");
+            }
+        }
+        return JsonSerializer.Serialize(new { ok = true, version = app?.ToString(3), extension, running });
+    }
+
+    /// <summary>
     /// Chrome passes the calling extension's origin as the first argument.
     /// Firefox passes the manifest path as the first argument and the extension ID as the second.
     /// </summary>

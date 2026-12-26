@@ -26,12 +26,49 @@ public class BatchScriptService : IBatchScriptService
             || Directory.Exists(inputPath);
     }
 
+    /// <summary>
+    /// How many items a batch run of this input will start: the .m3u8 and .mpd files of a folder,
+    /// or the valid lines of a list file. Same expansion as BuildScriptAsync, so the count shown
+    /// beside Start is the count that runs.
+    /// </summary>
+    public static int CountItems(string? inputPath)
+    {
+        if (string.IsNullOrWhiteSpace(inputPath))
+            return 0;
+
+        if (Directory.Exists(inputPath))
+            return ListDirectoryItems(inputPath).Count;
+
+        if (!File.Exists(inputPath))
+            return 0;
+
+        var count = 0;
+        foreach (var line in File.ReadLines(inputPath, TextEncodingDetector.DetectFromFile(inputPath)))
+        {
+            if (BatchInputParser.TryParse(line, out _))
+                count++;
+        }
+        return count;
+    }
+
+    private static List<string> ListDirectoryItems(string inputDirectory) =>
+        Directory
+            .GetFiles(inputDirectory)
+            .Where(file =>
+            {
+                var extension = Path.GetExtension(file);
+                return extension.Equals(".m3u8", StringComparison.OrdinalIgnoreCase) ||
+                       extension.Equals(".mpd", StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     public async Task<BatchScriptBuildResult> BuildScriptAsync(
         string inputPath,
         string exePath,
         Func<string, Task<string>> resolveTitleAsync,
-        Func<string, string> buildArgsForInput,
-        Action<string>? onTitleResolved = null,
+        // Gets each item's link and resolved title, so every line saves under its own name.
+        Func<string, string, string> buildArgsForInput,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(inputPath))
@@ -39,9 +76,12 @@ public class BatchScriptService : IBatchScriptService
         if (string.IsNullOrWhiteSpace(exePath))
             throw new ArgumentException("Executable path is required.", nameof(exePath));
 
+        // cmd.exe may not search the current folder for a bare name.
+        exePath = Path.GetFullPath(exePath);
+
         var lines = Directory.Exists(inputPath)
-            ? BuildFromDirectory(inputPath, exePath, buildArgsForInput, onTitleResolved, cancellationToken)
-            : await BuildFromTextFileAsync(inputPath, exePath, resolveTitleAsync, buildArgsForInput, onTitleResolved, cancellationToken);
+            ? BuildFromDirectory(inputPath, exePath, buildArgsForInput, cancellationToken)
+            : await BuildFromTextFileAsync(inputPath, exePath, resolveTitleAsync, buildArgsForInput, cancellationToken);
 
         var filePath = Path.Combine(Path.GetTempPath(), $"batch_{DateTime.Now:yyyyMMddHHmmss}_{Guid.NewGuid():N}.bat");
         return new BatchScriptBuildResult(filePath, lines);
@@ -55,20 +95,10 @@ public class BatchScriptService : IBatchScriptService
     private static string BuildFromDirectory(
         string inputDirectory,
         string exePath,
-        Func<string, string> buildArgsForInput,
-        Action<string>? onTitleResolved,
+        Func<string, string, string> buildArgsForInput,
         CancellationToken cancellationToken)
     {
-        var items = Directory
-            .GetFiles(inputDirectory)
-            .Where(file =>
-            {
-                var extension = Path.GetExtension(file);
-                return extension.Equals(".m3u8", StringComparison.OrdinalIgnoreCase) ||
-                       extension.Equals(".mpd", StringComparison.OrdinalIgnoreCase);
-            })
-            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var items = ListDirectoryItems(inputDirectory);
 
         var builder = new StringBuilder();
         builder.AppendLine("@echo off");
@@ -82,7 +112,7 @@ public class BatchScriptService : IBatchScriptService
             if (string.IsNullOrWhiteSpace(title))
                 title = item;
 
-            var argsPerItem = buildArgsForInput(item).Replace("%", "%%");
+            var argsPerItem = buildArgsForInput(item, title).Replace("%", "%%");
             var commandLine = $"\"{exePath}\" {argsPerItem}";
             if (WouldCmdRunAnExtraCommand(commandLine))
             {
@@ -90,7 +120,6 @@ public class BatchScriptService : IBatchScriptService
                 continue;
             }
 
-            onTitleResolved?.Invoke(title);
             builder.AppendLine($"TITLE \"[{++index}/{items.Count}] - {EscapeBatchTitle(title)}\"");
             builder.AppendLine(commandLine);
         }
@@ -102,8 +131,7 @@ public class BatchScriptService : IBatchScriptService
         string inputPath,
         string exePath,
         Func<string, Task<string>> resolveTitleAsync,
-        Func<string, string> buildArgsForInput,
-        Action<string>? onTitleResolved,
+        Func<string, string, string> buildArgsForInput,
         CancellationToken cancellationToken)
     {
         var rawLines = await File.ReadAllLinesAsync(inputPath, TextEncodingDetector.DetectFromFile(inputPath), cancellationToken);
@@ -162,7 +190,7 @@ public class BatchScriptService : IBatchScriptService
                 ? (parsed.HasCustomTitle ? parsed.Title : parsed.Url)
                 : titles[i];
 
-            var argsPerItem = buildArgsForInput(parsed.Url).Replace("%", "%%");
+            var argsPerItem = buildArgsForInput(parsed.Url, title).Replace("%", "%%");
             var commandLine = $"\"{exePath}\" {argsPerItem}";
             if (WouldCmdRunAnExtraCommand(commandLine))
             {
@@ -170,7 +198,6 @@ public class BatchScriptService : IBatchScriptService
                 continue;
             }
 
-            onTitleResolved?.Invoke(title);
             builder.AppendLine($"TITLE \"[{++index}/{validItems.Count}] - {EscapeBatchTitle(title)}\"");
             builder.AppendLine(commandLine);
         }

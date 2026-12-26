@@ -13,6 +13,7 @@ public partial class StreamPickerWindow : Window
     public StreamPickerWindow(IReadOnlyList<CapturedRequest> candidates)
     {
         InitializeComponent();
+        Services.ThemeManager.TrackWindow(this);
         List_Candidates.ItemsSource = candidates;
         List_Candidates.SelectedIndex = 0;
     }

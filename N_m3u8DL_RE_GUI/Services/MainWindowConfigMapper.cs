@@ -57,6 +57,8 @@ internal static class MainWindowConfigMapper
         state.Set("LiveRecordLimit", window.TextBox_LiveRecordLimit.Text);
         state.Set("LiveWaitTime", window.TextBox_LiveWaitTime.Text);
         state.Set("LiveTakeCount", window.TextBox_LiveTakeCount.Text);
+        state.Set("LiveIdleTimeout", window.TextBox_LiveIdleTimeout.Text);
+        state.Set("LiveCatchup", window.TextBox_LiveCatchup.Text);
         state.Set("SelectVideo", window.TextBox_SelectVideo.Text);
         state.Set("SelectAudio", window.TextBox_SelectAudio.Text);
         state.Set("SelectSubtitle", window.TextBox_SelectSubtitle.Text);
@@ -80,6 +82,7 @@ internal static class MainWindowConfigMapper
         state.Set("AllowHlsMultiExtMap", Flag(window.CheckBox_AllowHlsMultiExtMap.IsChecked == true));
         state.Set("DisableUpdateCheck", Flag(window.CheckBox_DisableUpdateCheck.IsChecked == true));
         state.Set("AutoCheckGuiUpdate", Flag(window.CheckBox_AutoCheckGuiUpdate.IsChecked == true));
+        state.Set("AutoCheckNReUpdate", Flag(window.CheckBox_AutoCheckNReUpdate.IsChecked == true));
 
         state.Set("TmpDir", window.TextBox_TmpDir.Text);
         state.Set("CustomHLSKey", window.TextBox_CustomHLSKey.Text);
@@ -87,10 +90,18 @@ internal static class MainWindowConfigMapper
         // "IV" is no longer written; ResolveCustomHlsIv still reads it for old configs.
         state.Set("UrlProcessorArgs", window.TextBox_UrlProcessorArgs.Text);
         state.Set("TaskStartAt", window.TextBox_TaskStartAt.Text);
+        state.Set("CookiesFile", window.TextBox_CookiesFile.Text);
+        state.Set("NetworkInterface", window.TextBox_NetworkInterface.Text);
+        state.Set("VodDropParts", window.TextBox_VodDropParts.Text);
         state.Set("ForceAnsiConsole", Flag(window.CheckBox_ForceAnsiConsole.IsChecked == true));
         state.Set("LogFilePath", window.TextBox_LogFilePath.Text);
         state.Set("BypassCloudflare", Flag(window.CheckBox_BypassCF?.IsChecked == true));
+        state.Set("AutoRetry", Flag(window.CheckBox_AutoRetry?.IsChecked == true));
+        state.Set("AutoCfFallback", Flag(window.CheckBox_AutoCfFallback?.IsChecked == true));
+        state.Set("AllowMissingSegments", Flag(window.CheckBox_AllowMissingSegments?.IsChecked == true));
         state.Set("GuiLanguage", GetGuiLanguage(window.Combo_GuiLanguage));
+        state.Set("Theme", (window.Combo_Theme?.SelectedItem as WpfComboBoxItem)?.Tag?.ToString() ?? ThemeManager.Current);
+        state.Set("MaxConcurrentJobs", ResolveMaxConcurrentJobsString(window.TextBox_MaxConcurrentJobs?.Text));
 
         return state;
     }
@@ -100,6 +111,10 @@ internal static class MainWindowConfigMapper
         var langCode = ResolveGuiLanguage(config);
         RestoreGuiLanguageCombo(window.Combo_GuiLanguage, langCode);
         LanguageService.Default.SetLanguage(langCode);
+
+        var theme = ResolveTheme(config);
+        RestoreComboByTag(window.Combo_Theme, theme);
+        ThemeManager.Apply(theme);
 
         RestoreTextBox(window.TextBox_EXE, config.GetDecodedBase64("程序路径"));
         RestoreTextBox(window.TextBox_WorkDir, config.GetDecodedBase64("保存路径"));
@@ -139,6 +154,8 @@ internal static class MainWindowConfigMapper
         RestoreTextBox(window.TextBox_LiveRecordLimit, config.Get("LiveRecordLimit"));
         RestoreTextBox(window.TextBox_LiveWaitTime, config.Get("LiveWaitTime"));
         RestoreTextBox(window.TextBox_LiveTakeCount, config.Get("LiveTakeCount"));
+        RestoreTextBox(window.TextBox_LiveIdleTimeout, config.Get("LiveIdleTimeout"));
+        RestoreTextBox(window.TextBox_LiveCatchup, config.Get("LiveCatchup"));
         RestoreTextBox(window.TextBox_SelectVideo, config.Get("SelectVideo"));
         RestoreTextBox(window.TextBox_SelectAudio, config.Get("SelectAudio"));
         RestoreTextBox(window.TextBox_SelectSubtitle, config.Get("SelectSubtitle"));
@@ -162,26 +179,53 @@ internal static class MainWindowConfigMapper
         RestoreCheckBox(window.CheckBox_AllowHlsMultiExtMap, config.Get("AllowHlsMultiExtMap"));
         RestoreCheckBox(window.CheckBox_DisableUpdateCheck, config.Get("DisableUpdateCheck"));
         RestoreCheckBox(window.CheckBox_AutoCheckGuiUpdate, config.Get("AutoCheckGuiUpdate"));
+        RestoreCheckBox(window.CheckBox_AutoCheckNReUpdate, config.Get("AutoCheckNReUpdate"));
 
         RestoreTextBox(window.TextBox_TmpDir, config.Get("TmpDir"));
         RestoreTextBox(window.TextBox_CustomHLSKey, config.Get("CustomHLSKey"));
         RestoreTextBox(window.TextBox_IV, ResolveCustomHlsIv(config));
         RestoreTextBox(window.TextBox_UrlProcessorArgs, config.Get("UrlProcessorArgs"));
         RestoreTextBox(window.TextBox_TaskStartAt, config.Get("TaskStartAt"));
+        RestoreTextBox(window.TextBox_CookiesFile, config.Get("CookiesFile"));
+        RestoreTextBox(window.TextBox_NetworkInterface, config.Get("NetworkInterface"));
+        RestoreTextBox(window.TextBox_VodDropParts, config.Get("VodDropParts"));
         RestoreCheckBox(window.CheckBox_ForceAnsiConsole, config.Get("ForceAnsiConsole"));
         RestoreTextBox(window.TextBox_LogFilePath, config.Get("LogFilePath"));
         RestoreCheckBox(window.CheckBox_BypassCF, config.Get("BypassCloudflare"));
+        RestoreCheckBox(window.CheckBox_AutoRetry, string.IsNullOrEmpty(config.Get("AutoRetry")) ? "1" : config.Get("AutoRetry"));
+        RestoreCheckBox(window.CheckBox_AutoCfFallback, string.IsNullOrEmpty(config.Get("AutoCfFallback")) ? "1" : config.Get("AutoCfFallback"));
+        RestoreCheckBox(window.CheckBox_AllowMissingSegments, config.Get("AllowMissingSegments"));
+        RestoreTextBox(window.TextBox_MaxConcurrentJobs, ResolveMaxConcurrentJobsString(config.Get("MaxConcurrentJobs")));
+    }
+
+    public static int ResolveMaxConcurrentJobs(string? text)
+    {
+        if (int.TryParse(text, out var val))
+        {
+            return N_m3u8DL_RE_GUI.Core.Jobs.JobScheduler.ClampConcurrencyLimit(val);
+        }
+        return 2;
+    }
+
+    public static int ResolveMaxConcurrentJobs(AppConfigState config)
+    {
+        return ResolveMaxConcurrentJobs(config.Get("MaxConcurrentJobs"));
+    }
+
+    public static string ResolveMaxConcurrentJobsString(string? text)
+    {
+        return ResolveMaxConcurrentJobs(text).ToString();
     }
 
     private static string Flag(bool value) => value ? "1" : "0";
 
-    private static void RestoreCheckBox(WpfCheckBox? cb, string value)
+    internal static void RestoreCheckBox(WpfCheckBox? cb, string value)
     {
         if (cb != null && !string.IsNullOrEmpty(value))
             cb.IsChecked = value == "1";
     }
 
-    private static void RestoreTextBox(WpfTextBox? tb, string value)
+    internal static void RestoreTextBox(WpfTextBox? tb, string value)
     {
         if (tb != null && !string.IsNullOrEmpty(value))
             tb.Text = value;
@@ -301,6 +345,27 @@ internal static class MainWindowConfigMapper
                     combo.SelectedItem = li;
                     break;
                 }
+            }
+        }
+    }
+
+    internal static string ResolveTheme(AppConfigState config)
+    {
+        var saved = config.Get("Theme");
+        return ThemeManager.NormalizeThemeName(saved);
+    }
+
+    internal static void RestoreComboByTag(WpfComboBox? combo, string tagValue)
+    {
+        if (combo == null || string.IsNullOrEmpty(tagValue))
+            return;
+
+        foreach (var rawItem in combo.Items)
+        {
+            if (rawItem is WpfComboBoxItem item && string.Equals(item.Tag?.ToString(), tagValue, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedItem = item;
+                break;
             }
         }
     }

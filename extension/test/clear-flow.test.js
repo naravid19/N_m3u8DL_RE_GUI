@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { installFakeChrome } from './helpers/fake-chrome.js';
 
 const fake = installFakeChrome();
-const { addStream, getTabStreams, getRecentStreams, dismissStreams, clearAll, clearTab, clearTabView, getDismissed } = await import('../lib/storage.js');
+const { addStream, getTabStreams, getRecentStreams, dismissStreams, clearAll, clearTab, clearTabView, getDismissed, dismissMany, snapshotStreams, restoreStreams, touchesStreams } = await import('../lib/storage.js');
 
 const TAB = 7;
 const s = (url, kind = 'HLS') => ({
@@ -109,4 +109,32 @@ test('clearing All Recent empties every list', async () => {
   await clearAll();
 
   assert.deepEqual(await getRecentStreams(), []);
+});
+
+test('Undo puts the cleared streams back, next to what was captured since', async () => {
+  await addStream(TAB, { ...s('https://cdn.example.com/a.m3u8'), cookie: 'k=1' });
+  await addStream(9, { ...s('https://cdn.example.com/b.m3u8'), tabId: 9 });
+  const before = await snapshotStreams();
+  const cleared = await getTabStreams(TAB);
+
+  // What the popup's Clear button does, then a detection, then Undo.
+  await dismissMany(cleared);
+  await clearTabView(TAB);
+  await addStream(TAB, s('https://cdn.example.com/new.m3u8'));
+  await restoreStreams(before, cleared);
+
+  const list = await getTabStreams(TAB);
+  assert.deepEqual(list.map((x) => x.url), ['https://cdn.example.com/new.m3u8', 'https://cdn.example.com/a.m3u8']);
+  assert.equal(list[1].cookie, 'k=1');
+  assert.deepEqual((await getRecentStreams()).map((x) => x.url).sort(), [
+    'https://cdn.example.com/a.m3u8', 'https://cdn.example.com/b.m3u8', 'https://cdn.example.com/new.m3u8'
+  ]);
+  assert.equal((await getDismissed(TAB)).size, 0);
+});
+
+test('only a change of the lists on screen asks for a new render', () => {
+  // Caching a probe wrote to the same storage area, so opening Qualities rebuilt every card.
+  assert.equal(touchesStreams({ recent_streams: {} }, TAB), true);
+  assert.equal(touchesStreams({ tab_7: {} }, TAB), true);
+  assert.equal(touchesStreams({ 'variants_https://cdn.example.com/a.m3u8': {}, dismissed_7: {}, tab_9: {} }, TAB), false);
 });

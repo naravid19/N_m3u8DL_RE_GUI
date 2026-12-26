@@ -92,12 +92,48 @@ public class CfCommandBuilderTests
         Assert.Equal(expected, CfCommandBuilder.DeriveReferer(explicitReferer, url));
     }
 
+    [Theory]
+    [InlineData("https://cdn.example.com/id/video.m3u8", "https://www.example.org/")]
+    [InlineData("https://sub.cdn.example.com/id/video.m3u8", "https://www.example.org/")]
+    [InlineData("https://notcdn.example.com/id/video.m3u8", "https://notcdn.example.com/")]
+    public void DeriveReferer_UsesRulesFromTheMachineFileForAKnownCdn(string url, string expected)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"referer-rules-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, "{\"cdn.example.com\": \"https://www.example.org/\"}");
+        try
+        {
+            var rules = RefererRules.Load(path);
+            Assert.Equal(expected, CfCommandBuilder.DeriveReferer(null, url, rules));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void RefererRules_MissingOrMalformedFileGivesNoRules()
+    {
+        Assert.Empty(RefererRules.Load(Path.Combine(Path.GetTempPath(), $"absent-{Guid.NewGuid():N}.json")));
+
+        var bad = Path.Combine(Path.GetTempPath(), $"referer-rules-{Guid.NewGuid():N}.json");
+        File.WriteAllText(bad, "{ not json");
+        try
+        {
+            Assert.Empty(RefererRules.Load(bad));
+        }
+        finally
+        {
+            File.Delete(bad);
+        }
+    }
+
     [Fact]
     public void ComputeJobId_IsDeterministicAndEightHexChars()
     {
-        var id1 = CfCommandBuilder.ComputeJobId("https://surrit.com/test/playlist.m3u8", "video.mp4");
-        var id2 = CfCommandBuilder.ComputeJobId("https://surrit.com/test/playlist.m3u8", "video.mp4");
-        var id3 = CfCommandBuilder.ComputeJobId("https://surrit.com/other/playlist.m3u8", "video.mp4");
+        var id1 = CfCommandBuilder.ComputeJobId("https://cdn.example.com/test/playlist.m3u8", "video.mp4");
+        var id2 = CfCommandBuilder.ComputeJobId("https://cdn.example.com/test/playlist.m3u8", "video.mp4");
+        var id3 = CfCommandBuilder.ComputeJobId("https://cdn.example.com/other/playlist.m3u8", "video.mp4");
 
         Assert.Equal(id1, id2);
         Assert.NotEqual(id1, id3);

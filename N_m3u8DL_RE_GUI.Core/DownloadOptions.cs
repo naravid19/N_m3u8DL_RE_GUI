@@ -34,12 +34,40 @@ public class DownloadOptions
     /// Requires Python 3 + curl_cffi installed on the machine.
     /// </summary>
     public bool BypassCloudflare { get; set; }
+
+    // ============================================
+    // Failure Recovery Settings
+    // ============================================
+    /// <summary>
+    /// Automatically relaunch a failed download (up to this many retries). Each retry
+    /// reuses the temp segment directory, so only missing segments are fetched.
+    /// 0 disables automatic retry.
+    /// </summary>
+    public int AutoRetryCount { get; set; }
+
+    /// <summary>
+    /// When a download ultimately fails but the engine saw 404/403 responses, fall
+    /// back to the Cloudflare-bypass path (browser TLS fingerprint) for one more
+    /// attempt. Requires Python 3 + curl_cffi.
+    /// </summary>
+    public bool AutoCfFallback { get; set; }
+    public string? CfReferer { get; set; }
+    public string? CfCookie { get; set; }
+    public string CfImpersonate { get; set; } = "chrome";
+    public bool CfKeepSegments { get; set; } = true;
+
+    /// <summary>
+    /// When a download ultimately fails, merge whatever segments exist in the temp
+    /// directory into an output file instead of discarding the run. The result may
+    /// be missing content at gap positions.
+    /// </summary>
+    public bool AllowMissingSegments { get; set; }
     
     // ============================================
     // Thread & Performance Settings
     // ============================================
     public int ThreadCount { get; set; } = Environment.ProcessorCount;
-    public int DownloadRetryCount { get; set; } = 3;
+    public int DownloadRetryCount { get; set; } = 7;
     public int HttpRequestTimeout { get; set; } = 100;
     public string? MaxSpeed { get; set; } // Format: "15M" or "100K"
     
@@ -124,6 +152,8 @@ public class DownloadOptions
     public string? LiveRecordLimit { get; set; } // Format: HH:mm:ss
     public int? LiveWaitTime { get; set; } // Seconds
     public int LiveTakeCount { get; set; } = 16;
+    public int? LiveIdleTimeout { get; set; } // Seconds
+    public string? LiveCatchup { get; set; }
     
     // ============================================
     // Advanced Settings
@@ -132,6 +162,9 @@ public class DownloadOptions
     public string? UILanguage { get; set; } // en-US, zh-CN, zh-TW
     public string? UrlProcessorArgs { get; set; }
     public string? AdKeyword { get; set; }
+    public string? CookiesFile { get; set; }
+    public string? NetworkInterface { get; set; }
+    public string? VodDropParts { get; set; }
     public string? TaskStartAt { get; set; } // Format: yyyyMMddHHmmss
     public bool AppendUrlParams { get; set; }
     public bool NoLog { get; set; }
@@ -170,8 +203,7 @@ public class DownloadOptions
     [Obsolete("Use SelectAudio + DropVideo pattern instead")]
     public bool AudioOnly
     {
-        // MainWindow writes ".*", the setter below writes "all". Both are "drop all video".
-        get => SelectAudio == "best" && (DropVideo == "all" || DropVideo == ".*");
+        get => SelectAudio == "best" && DropsAllVideo;
         set
         {
             if (value)
@@ -193,4 +225,13 @@ public class DownloadOptions
     
     [Obsolete("Use MuxImport instead")]
     public string? MuxJson { get => MuxImport; set => MuxImport = value; }
+
+    /// <summary>
+    /// Creates a shallow copy of the download options.
+    /// </summary>
+    /// <summary>No video track is saved: MainWindow writes ".*" for this, <see cref="AudioOnly"/> writes "all".</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool DropsAllVideo => DropVideo?.Trim() is ".*" or "all";
+
+    public DownloadOptions Clone() => (DownloadOptions)MemberwiseClone();
 }

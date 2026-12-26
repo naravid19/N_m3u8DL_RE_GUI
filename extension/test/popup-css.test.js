@@ -117,21 +117,17 @@ test('action buttons prevent text wrapping across lines', () => {
   assert.match(css, /\.btn\s*\{[\s\S]*?white-space:\s*nowrap/);
 });
 
-test('qualities skeleton defines shimmer animation and nth-child widths', () => {
-  assert.match(css, /\.qualities-skeleton/);
-  assert.match(css, /@keyframes\s+shimmer/);
-  assert.match(css, /\.skeleton-row:nth-child\(1\)\s+\.skeleton-bar\s*\{\s*width:\s*70%;\s*\}/);
-  assert.match(css, /\.skeleton-row:nth-child\(2\)\s+\.skeleton-bar\s*\{\s*width:\s*50%;\s*\}/);
-  assert.match(css, /\.skeleton-row:nth-child\(3\)\s+\.skeleton-bar\s*\{\s*width:\s*60%;\s*\}/);
+test('a placeholder is as tall as the quality chip that replaces it', () => {
+  const heightOf = (selector, property) =>
+    css.match(new RegExp(`\\${selector}\\s*\\{[^}]*\\b${property}:\\s*(\\d+)px`))?.[1];
+  assert.ok(heightOf('.quality-option', 'min-height'));
+  assert.equal(heightOf('.skeleton-chip', 'height'), heightOf('.quality-option', 'min-height'));
 });
 
 test('primary stream card uses uniform 1px accent-dim border', () => {
   assert.match(css, /\.stream-card\.is-primary\s*\{[\s\S]*?border-color:\s*var\(--accent-dim\);/);
 });
 
-test('secondary action buttons use flex: 1 and qualities button does not override', () => {
+test('secondary action buttons share the row', () => {
   assert.match(css, /\.actions-secondary\s+\.btn\s*\{[\s\S]*?flex:\s*1;/);
-  const qualRule = css.match(/\.btn-qualities\s*\{([^}]*)\}/)?.[1] || '';
-  assert.doesNotMatch(qualRule, /flex:\s*0\.85/);
 });
-

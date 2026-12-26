@@ -121,4 +121,23 @@ public class LanguageDictionaryTests
             Assert.False(string.IsNullOrWhiteSpace(element.Value), $"Key '{key}' in Strings.{cultureCode}.xaml has empty value");
         }
     }
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("zh-CN")]
+    [InlineData("zh-TW")]
+    public void NoEntry_ContainsEmoji_SoNavigationAndTabTitlesUseThemedVectorIcons(string cultureCode)
+    {
+        var filePath = Path.Combine(GetLanguagesDirectory(), $"Strings.{cultureCode}.xaml");
+        var doc = XDocument.Parse(File.ReadAllText(filePath));
+
+        var offending = doc.Root!.Elements()
+            .Select(e => (Key: e.Attribute(XNamespace + "Key")?.Value, Found: Emoji.Find(e.Value)))
+            .Where(x => x.Found.Count > 0)
+            .Select(x => $"{x.Key}: {Emoji.Describe(x.Found)}")
+            .ToList();
+
+        Assert.True(offending.Count == 0,
+            $"Strings.{cultureCode}.xaml has emoji in {offending.Count} entries:\n  " + string.Join("\n  ", offending));
+    }
 }

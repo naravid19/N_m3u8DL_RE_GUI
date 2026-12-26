@@ -185,7 +185,7 @@ public class DownloadOptionsLegacyTests
         var options = new DownloadOptions();
 
         Assert.Equal(Environment.ProcessorCount, options.ThreadCount);
-        Assert.Equal(3, options.DownloadRetryCount);
+        Assert.Equal(7, options.DownloadRetryCount);
         Assert.Equal(100, options.HttpRequestTimeout);
         Assert.Equal(16, options.LiveTakeCount);
         Assert.Equal("MP4DECRYPT", options.DecryptionEngine);
@@ -211,7 +211,7 @@ public class DownloadOptionsLegacyTests
         Assert.StartsWith("\"https://example.com/a.m3u8\"", args);
         foreach (var suppressed in new[]
                  {
-                     "--thread-count", "--download-retry-count", "--http-request-timeout",
+                     "--thread-count", "--http-request-timeout",
                      "--live-take-count", "--log-level", "--decryption-engine",
                      "--write-meta-json", "--check-segments-count", "--live-keep-segments",
                      "--use-system-proxy", "--max-speed", "--custom-range"
@@ -252,6 +252,7 @@ public class DownloadOptionsLegacyTests
         var args = ArgsBuilder.Build(new DownloadOptions
         {
             Input = "https://example.com/a.m3u8",
+            SubFormat = "VTT", // SRT needs the fix, so only VTT leaves the choice
             AutoSubtitleFix = false
         });
 

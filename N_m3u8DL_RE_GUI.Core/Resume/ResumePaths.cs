@@ -29,7 +29,8 @@ public static class ResumePaths
         string? resumeJobDir,
         string? resumeJobSaveName,
         string? saveDir,
-        string? saveName)
+        string? saveName,
+        string? url = null)
     {
         if (!string.IsNullOrWhiteSpace(userOverride))
         {
@@ -49,7 +50,48 @@ public static class ResumePaths
             return resumeJobDir.Trim();
         }
 
-        return DeriveTmpDir(saveDir, saveName);
+        var defaultTmp = DeriveTmpDir(saveDir, saveName);
+        if (string.IsNullOrWhiteSpace(defaultTmp))
+        {
+            return string.Empty;
+        }
+
+        if (!string.IsNullOrWhiteSpace(url))
+        {
+            var jobId = CfCommandBuilder.ComputeJobId(url, saveName ?? string.Empty);
+            return Path.Combine(defaultTmp, jobId);
+        }
+
+        return defaultTmp;
+    }
+
+    /// <summary>
+    /// True when <paramref name="tmpDir"/> is a folder this app derived for exactly one
+    /// download, so deleting it whole cannot touch anything else: a directory below the
+    /// <c>.nre-tmp</c> folder, or one named after the job id. A user-supplied Temp Dir is
+    /// returned verbatim by <see cref="ResolveTmpDir"/> and may be shared by several jobs
+    /// or hold the user's own files, so it is not owned.
+    /// </summary>
+    public static bool IsJobOwnedTmpDir(string? tmpDir, string? jobId)
+    {
+        if (string.IsNullOrWhiteSpace(tmpDir))
+        {
+            return false;
+        }
+
+        var segments = tmpDir.Trim().Split(new[] { '\\', '/' },StringSplitOptions.RemoveEmptyEntries);
+        var last = segments.Length - 1;
+        for (var i = 0; i < last; i++)
+        {
+            if (string.Equals(segments[i], TmpSubfolder, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return !string.IsNullOrWhiteSpace(jobId) &&
+               last >= 0 &&
+               string.Equals(segments[last], jobId.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

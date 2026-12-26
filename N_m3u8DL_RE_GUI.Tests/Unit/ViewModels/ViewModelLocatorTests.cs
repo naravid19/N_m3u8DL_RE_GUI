@@ -22,6 +22,21 @@ public class ViewModelLocatorTests
     }
 
     [Fact]
+    public void DownloadServiceFactory_ReturnsNewInstances()
+    {
+        var provider = ViewModelLocator.ServiceProvider;
+        var factory = provider.GetService<System.Func<IDownloadService>>();
+
+        Assert.NotNull(factory);
+        var instance1 = factory!();
+        var instance2 = factory();
+
+        Assert.NotNull(instance1);
+        Assert.NotNull(instance2);
+        Assert.NotSame(instance1, instance2);
+    }
+
+    [Fact]
     public void ResolvedLanguageServiceIsTheSameInstanceAsTheStaticDefault()
     {
         // A second, un-synced LanguageService would have its own CurrentLanguage

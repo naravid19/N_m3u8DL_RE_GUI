@@ -32,7 +32,7 @@ export function describeProbeFailure({ hadTab, pageResult, directResult } = {}) 
   const hasPageRefusal = pageResult && pageResult.status === 403;
   const hasDirectRefusal = directResult && directResult.status === 403;
 
-  if (hadTab && (hasPageRefusal || hasDirectRefusal)) {
+  if (hadTab && hasPageRefusal) {
     return 'The server refused this request even from the page — the link may have expired.';
   }
 

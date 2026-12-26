@@ -21,13 +21,14 @@ public sealed record CaptureApplyPlan(
     string CfCookie,
     string? CfImpersonate,     // null = reset the combo to its default profile
     bool    EnableCfBypass,    // false unless the capture asks for Cloudflare bypass
+    bool?   DelAfterDone,      // null = the capture says nothing, keep the user's checkbox
     string? Warning,
     CapturedStreamKind Kind,
     int     HeaderCount)
 {
     private static readonly HashSet<string> KnownImpersonates = new(StringComparer.OrdinalIgnoreCase)
     {
-        "chrome131", "chrome120", "edge101", "safari17_0", "chrome"
+        "chrome131", "chrome120", "edge101", "safari17_0", "firefox", "chrome"
     };
 
     public static CaptureApplyPlan? From(CapturedRequest? captured)
@@ -80,6 +81,16 @@ public sealed record CaptureApplyPlan(
         var enableCfBypass = captured.Directives.TryGetValue("cf", out var cfVal)
             && (cfVal.Trim() == "1" || cfVal.Trim().Equals("true", StringComparison.OrdinalIgnoreCase));
 
+        // DelAfterDone: directive del-after-done (1/true or 0/false). Unlike the Stream fields
+        // above, an absent or unreadable value leaves the user's own checkbox alone.
+        bool? delAfterDone = null;
+        if (captured.Directives.TryGetValue("del-after-done", out var delVal))
+        {
+            var d = delVal.Trim();
+            if (d == "1" || d.Equals("true", StringComparison.OrdinalIgnoreCase)) delAfterDone = true;
+            else if (d == "0" || d.Equals("false", StringComparison.OrdinalIgnoreCase)) delAfterDone = false;
+        }
+
         // Warning
         captured.Directives.TryGetValue("warn", out var warning);
 
@@ -104,6 +115,7 @@ public sealed record CaptureApplyPlan(
             CfCookie: cfCookie,
             CfImpersonate: cfImpersonate,
             EnableCfBypass: enableCfBypass,
+            DelAfterDone: delAfterDone,
             Warning: string.IsNullOrWhiteSpace(warning) ? null : warning.Trim(),
             Kind: kind,
             HeaderCount: captured.Headers.Count

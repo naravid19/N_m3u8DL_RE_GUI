@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBytes, formatRelativeTime, elideUrl, describeRole, describeStream, formatBitrate, formatDuration, splitUrl } from '../lib/format.js';
+import { formatBytes, formatRelativeTime, elideUrl, formatBitrate, formatDuration, splitUrl, countStreams, emptyListText } from '../lib/format.js';
 
 test('formatBytes scales through the units', () => {
   assert.equal(formatBytes(0), '0 B');
@@ -44,57 +44,6 @@ test('elideUrl leaves a short URL alone', () => {
   assert.equal(elideUrl('https://a.co/b.m3u8', 40), 'https://a.co/b.m3u8');
 });
 
-test('a manifest is described as carrying every quality', () => {
-  assert.equal(describeRole({ kind: 'HLS' }), 'Video + audio · every quality');
-  assert.equal(describeRole({ kind: 'DASH' }), 'Video + audio · every quality');
-  assert.equal(describeRole({ kind: 'MSS' }), 'Video + audio · every quality');
-});
-
-test('a progressive file is described as one fixed quality', () => {
-  assert.equal(describeRole({ kind: 'Media' }), 'Video only · one quality');
-});
-
-test('an audio stream says so plainly', () => {
-  assert.equal(describeRole({ kind: 'Audio' }), 'Audio only');
-});
-
-test('a low-confidence result leads with the doubt', () => {
-  // The amber "guess" badge says nothing about what to do. This does.
-  assert.equal(describeRole({ kind: 'HLS', confidence: 'low' }), 'Might not be a video');
-});
-
-test('an Abyss player page is described as a page, not a stream', () => {
-  assert.equal(describeRole({ kind: 'Abyss' }), 'Player page · full video');
-});
-
-test('an unknown kind falls back rather than throwing', () => {
-  assert.equal(describeRole({ kind: 'Mystery' }), 'Stream');
-  assert.equal(describeRole(null), '');
-});
-
-test('describeStream leads with the role, not the acronym', () => {
-  // The kind is already the loudest element on the card; repeating it two
-  // centimetres below spends the one line that could teach something.
-  assert.equal(
-    describeStream({ kind: 'HLS', confidence: 'high', sizeBytes: null }),
-    'Video + audio · every quality'
-  );
-});
-
-test('describeStream still appends a known size', () => {
-  assert.equal(
-    describeStream({ kind: 'Media', confidence: 'high', sizeBytes: 1073741824 }),
-    'Video only · one quality · 1.0 GB'
-  );
-});
-
-test('describeStream keeps the approximate marker on a partial size', () => {
-  assert.equal(
-    describeStream({ kind: 'Media', confidence: 'high', sizeBytes: 5242880, isPartial: true }),
-    'Video only · one quality · ~5.0 MB'
-  );
-});
-
 test('formatBitrate formats bps into Mbps and kbps', () => {
   assert.equal(formatBitrate(5000000), '5.0 Mbps');
   assert.equal(formatBitrate(12000000), '12 Mbps');
@@ -132,3 +81,19 @@ test('splitUrl tolerates invalid URLs gracefully', () => {
 });
 
 
+
+test('countStreams agrees with its number', () => {
+  assert.deepEqual([0, 1, 2].map(countStreams), ['0 streams', '1 stream', '2 streams']);
+});
+
+test('the empty list says what is true for the view and the page', () => {
+  assert.equal(emptyListText('current', 'https://example.com/watch').title, 'Listening on this tab');
+  assert.equal(emptyListText('current', '').title, 'Listening on this tab');
+  assert.equal(emptyListText('current', 'file:///C:/video.html').title, 'Listening on this tab');
+  assert.equal(emptyListText('all', 'https://example.com/watch').title, 'No streams yet');
+
+  // An extension gets no events from browser pages, so "listening" would be a false promise.
+  const blocked = emptyListText('current', 'chrome://extensions/');
+  assert.equal(blocked.title, 'Nothing to capture on this page');
+  assert.equal(blocked.listening, false);
+});

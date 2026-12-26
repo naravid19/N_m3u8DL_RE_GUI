@@ -1,0 +1,57 @@
+{
+  "application": "N_m3u8DL-RE 0.6.0 20260628",
+  "os": "Microsoft Windows 10.0.26300",
+  "osArchitecture": "X64",
+  "processArchitecture": "X64",
+  "runtime": ".NET 9.0.7",
+  "dynamicCodeSupported": false,
+  "culture": "en-US",
+  "uiLanguage": "en-US",
+  "executable": "C:\\Tools\\N_m3u8DL-RE.exe",
+  "workingDirectory": "C:\\Tools",
+  "configurationPath": "C:\\Tools\\config.conf",
+  "configurationEnabled": true,
+  "configurationExists": false,
+  "tools": [
+    {
+      "name": "ffmpeg",
+      "required": true,
+      "configured": false,
+      "path": "C:\\Tools\\ffmpeg.exe",
+      "status": "ok",
+      "version": "ffmpeg version 2026-07-30-git-2ae2413488-essentials_build",
+      "exitCode": 0,
+      "detail": null
+    },
+    {
+      "name": "mkvmerge",
+      "required": false,
+      "configured": false,
+      "path": null,
+      "status": "missing",
+      "version": null,
+      "exitCode": null,
+      "detail": "Tool not found"
+    },
+    {
+      "name": "mp4decrypt",
+      "required": false,
+      "configured": false,
+      "path": null,
+      "status": "missing",
+      "version": null,
+      "exitCode": null,
+      "detail": "Tool not found"
+    },
+    {
+      "name": "shaka-packager",
+      "required": false,
+      "configured": false,
+      "path": null,
+      "status": "missing",
+      "version": null,
+      "exitCode": null,
+      "detail": "Tool not found"
+    }
+  ]
+}

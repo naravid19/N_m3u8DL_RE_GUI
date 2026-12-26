@@ -20,8 +20,7 @@ export function parseMssManifest(text, baseUrl) {
     // Determine StreamIndex Type
     const typeMatch = /\bType=["']([^"']+)["']/i.exec(chunk);
     const type = (typeMatch ? typeMatch[1] : '').toLowerCase();
-    const isAudio = type.includes('audio');
-    const kind = isAudio ? 'audio' : 'video';
+    const kind = type.includes('audio') ? 'audio' : type.includes('text') ? 'subtitle' : 'video';
 
     // Parse each <QualityLevel ... /> inside
     const qlRegex = /<QualityLevel\b([^>]*)/gi;
@@ -55,9 +54,10 @@ export function parseMssManifest(text, baseUrl) {
     }
   }
 
-  // Sort video first, then highest height, then bandwidth
+  // Sort video, audio, subtitle; then highest height, then bandwidth
+  const rank = { video: 0, audio: 1, subtitle: 2 };
   return variants.sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
+    if (a.kind !== b.kind) return rank[a.kind] - rank[b.kind];
     return (b.height || 0) - (a.height || 0) || (b.bandwidth || 0) - (a.bandwidth || 0);
   });
 }

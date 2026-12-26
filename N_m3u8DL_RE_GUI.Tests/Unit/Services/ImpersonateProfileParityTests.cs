@@ -10,7 +10,8 @@ namespace N_m3u8DL_RE_GUI.Tests.Unit.Services;
 
 /// <summary>
 /// Guard tests asserting that the four independent definitions of Cloudflare impersonate
-/// profiles stay in sync:
+/// profiles stay in sync. The app and the script offer one list; the extension may send only
+/// names on it. The list keeps names that older extensions send:
 /// 1. extension/lib/impersonate-profiles.js (browser extension detection)
 /// 2. N_m3u8DL_RE_GUI.Core/Capture/CaptureApplyPlan.cs (C# capture plan validator)
 /// 3. N_m3u8DL_RE_GUI/MainWindow.xaml (WPF GUI dropdown items)
@@ -33,7 +34,7 @@ public class ImpersonateProfileParityTests
     }
 
     [Fact]
-    public void FourWayImpersonateProfiles_ShouldHaveIdenticalSets()
+    public void ImpersonateProfiles_ShouldStayInSync()
     {
         var root = GetRepoRoot();
 
@@ -81,10 +82,9 @@ public class ImpersonateProfileParityTests
         Assert.True(xamlProfiles.Count > 0, "No profiles found in MainWindow.xaml");
         Assert.True(pyProfiles.Count > 0, "No profiles found in m3u8_cf_bypass.py");
 
-        // Assert 4-way equality and name missing / extra values if any diverge
-        AssertProfilesEqual("extension", extProfiles, "C# Core", coreProfiles);
-        AssertProfilesEqual("extension", extProfiles, "MainWindow.xaml", xamlProfiles);
-        AssertProfilesEqual("extension", extProfiles, "m3u8_cf_bypass.py", pyProfiles);
+        AssertProfilesEqual("C# Core", coreProfiles, "MainWindow.xaml", xamlProfiles);
+        AssertProfilesEqual("C# Core", coreProfiles, "m3u8_cf_bypass.py", pyProfiles);
+        Assert.Empty(extProfiles.Except(coreProfiles, StringComparer.OrdinalIgnoreCase));
     }
 
     private static void AssertProfilesEqual(string nameA, HashSet<string> setA, string nameB, HashSet<string> setB)

@@ -35,8 +35,10 @@ public sealed class PythonLocatorTests : IDisposable
     }
 
     [Fact]
-    public void Candidates_ListInstalledCPythonsThenCondaThenPathNames_InThatOrder()
+    public void Candidates_ListTheBundledPythonFirst_ThenInstalledCPythonsThenCondaThenPathNames()
     {
+        var app = Dir("app");
+        Dir("app", "python");
         var programFiles = Dir("pf");
         var programFilesX86 = Dir("pf86");
         var localAppData = Dir("lad");
@@ -47,10 +49,11 @@ public sealed class PythonLocatorTests : IDisposable
         Dir("user", "miniconda3");
         File.WriteAllText(Path.Combine(userProfile, "miniconda3", "python.exe"), "");
 
-        var candidates = PythonLocator.BuildCandidates(localAppData, programFiles, programFilesX86, userProfile);
+        var candidates = PythonLocator.BuildCandidates(app, localAppData, programFiles, programFilesX86, userProfile);
 
         Assert.Equal(new[]
         {
+            Path.Combine(app, "python", "python.exe"),
             Path.Combine(programFiles, "Python", "Python312", "python.exe"),
             Path.Combine(programFilesX86, "Python", "Python38", "python.exe"),
             Path.Combine(localAppData, "Programs", "Python", "Python311", "python.exe"),
@@ -62,7 +65,7 @@ public sealed class PythonLocatorTests : IDisposable
     [Fact]
     public void Candidates_SkipCondaFoldersThatDoNotExist_AndTolerateMissingRoots()
     {
-        var candidates = PythonLocator.BuildCandidates(null, "", Path.Combine(_root, "nope"), Dir("user"));
+        var candidates = PythonLocator.BuildCandidates(null, null, "", Path.Combine(_root, "nope"), Dir("user"));
 
         Assert.Equal(new[] { "py", "python", "python3" }, candidates);
     }

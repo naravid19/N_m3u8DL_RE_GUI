@@ -27,8 +27,19 @@ public class ShutdownGuardTests
         // gone -- still writing files, with no UI left to stop them.
         var body = ClosingBody();
 
-        Assert.Contains("StopDownload()", body);
+        Assert.Contains("StopAll()", body);
         Assert.Matches(@"_activeOperationCts\?\.Cancel\(\)", body);
+    }
+
+    [Fact]
+    public void ClosingTheWindowNeverBlocksTheUiThreadOnTheStoppingJobs()
+    {
+        // Job cleanup continues on the dispatcher. Blocking it with GetResult() starves that
+        // cleanup, so the window closes before the engine process tree is killed.
+        var body = ClosingBody();
+
+        Assert.DoesNotMatch(@"\.GetAwaiter\(\)\s*\.GetResult\(\)", body);
+        Assert.Contains("UiThreadWait.Until(", body);
     }
 
     [Fact]
@@ -40,6 +51,55 @@ public class ShutdownGuardTests
 
         // (?m) so ^ anchors to each line, not just the start of the extracted body.
         Assert.DoesNotMatch(@"(?m)^\s*_configService\.Save\(", body);
+    }
+
+    [Fact]
+    public void ClosingTheWindowChecksActiveJobsBeforeUnsubscribingLanguage()
+    {
+        // Unsubscribing LanguageChanged before confirmation would mean that if the user
+        // chooses 'Keep open', the window stays alive but future language switching is permanently broken.
+        var body = ClosingBody();
+        var confirmIndex = body.IndexOf("HasActiveJobs", System.StringComparison.Ordinal);
+        var unsubIndex = body.IndexOf("LanguageChanged -=", System.StringComparison.Ordinal);
+
+        Assert.True(confirmIndex >= 0, "Window_Closing must check HasActiveJobs");
+        Assert.True(unsubIndex >= 0, "Window_Closing must unsubscribe LanguageChanged");
+        Assert.True(confirmIndex < unsubIndex,
+            "Active jobs confirmation must run before unsubscribing LanguageChanged, so 'Keep open' leaves language switching intact");
+    }
+
+    [Fact]
+    public void ClosingTheWindowOpensConfirmationWithOwnerAndGuardsReentrancy()
+    {
+        var body = ClosingBody();
+
+        Assert.Contains("_isConfirmingClose", body);
+        Assert.Contains("CloseConfirmationWindow(vm) { Owner = this }", body);
+        Assert.Contains("dialog.ShowDialog() != true", body);
+        Assert.Contains("e.Cancel = true;", body);
+        Assert.Contains("!_sessionEnding", body);
+    }
+
+    [Fact]
+    public void ClosingTheWindowStopsCaptureInboxAndBlocksNewJobsBeforeWaitingForIdle()
+    {
+        var body = ClosingBody();
+        var confirmEnd = body.IndexOf("HasActiveJobs", System.StringComparison.Ordinal);
+        var closingFlag = body.IndexOf("_isClosing = true;", System.StringComparison.Ordinal);
+        var stopWatcher = body.IndexOf("StopWatchingCaptureInbox();", System.StringComparison.Ordinal);
+        var stopAll = body.IndexOf("StopAll()", System.StringComparison.Ordinal);
+
+        Assert.True(closingFlag > confirmEnd, "_isClosing must be set only after close confirmation succeeds");
+        Assert.True(stopWatcher > confirmEnd && stopWatcher < stopAll,
+            "StopWatchingCaptureInbox must run after close confirmation and before StopAll / WaitIdleAsync");
+
+        var drainBody = ProjectSource.MethodBody("MainWindow.xaml.cs", "private void DrainCaptureInbox(");
+        var goBody = ProjectSource.MethodBody("MainWindow.xaml.cs", "private async void Button_GO_Click(");
+        var enqueueBody = ProjectSource.MethodBody("MainWindow.xaml.cs", "private bool EnqueueDownloadJob(");
+
+        Assert.Contains("_isClosing", drainBody);
+        Assert.Contains("_isClosing", goBody);
+        Assert.Contains("_isClosing", enqueueBody);
     }
 
     private static string ClosingBody() =>

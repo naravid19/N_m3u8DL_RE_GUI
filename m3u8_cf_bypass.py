@@ -1,4 +1,6 @@
 import sys
+import html
+import json
 import os
 import shutil
 import argparse
@@ -12,6 +14,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import secrets
 import errno
 import hmac
+import hashlib
 import ipaddress
 import socket
 import urllib.parse
@@ -65,14 +68,51 @@ class Logger:
 
 
 def _enable_ansi():
-    """Enable ANSI escape sequences on Windows CMD."""
+    """Ensure replacement-safe console streams and enable ANSI escape sequences on Windows CMD."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except Exception:
+                pass
     if os.name == "nt":
         os.system("")
+
+
+def _use_readable_certificates():
+    """curl opens its certificate file by an ANSI path, so on Windows it cannot open one in a
+    folder with, say, a Thai name. Point it to a copy in the temp folder. Must run before
+    curl_cffi is imported."""
+    if os.name != "nt" or os.environ.get("SSL_CERT_FILE"):
+        return
+    import certifi
+    source = certifi.where()
+    if source.isascii():
+        return
+    import ctypes
+    import tempfile
+    with open(source, "rb") as f:
+        pem = f.read()
+    copy = os.path.join(tempfile.gettempdir(), f"nre-cacert-{hashlib.sha256(pem).hexdigest()[:16]}.pem")
+    part = f"{copy}.{os.getpid()}"
+    with open(part, "wb") as f:
+        f.write(pem)
+    try:
+        os.replace(part, copy)
+    except PermissionError:   # another download reads the same copy right now
+        os.remove(part)
+    # The temp folder can hold the user's name. Its short name is ASCII.
+    # ponytail: a drive without short names stays unreadable; curl then says so (error 77).
+    short = ctypes.create_unicode_buffer(32768)
+    if ctypes.windll.kernel32.GetShortPathNameW(copy, short, len(short)):
+        copy = short.value
+    os.environ["SSL_CERT_FILE"] = copy
 
 
 def _load_http():
     """Dynamically import curl_cffi when running as script."""
     try:
+        _use_readable_certificates()
         from curl_cffi import requests
         return requests
     except ImportError:
@@ -175,11 +215,11 @@ def direct_engine_gap(master_text, media_text):
     return None
 
 
-def download_segments(make_session, segs, seg_dir, headers, workers=8, on_progress=None, retry_delay=0.5):
+def download_segments(make_session, segs, seg_dir, headers, workers=12, on_progress=None, retry_delay=0.5, on_segment_done=None):
     """
     Downloads segments concurrently using ThreadPoolExecutor with resume support.
     Pre-existing segments in seg_dir are verified and skipped.
-    Each worker thread gets its own session via threading.local().
+    Each worker creates a fresh fingerprinted session per attempt to avoid CDN connection throttling.
     Returns (contiguous_count, index_to_path_map).
     """
     os.makedirs(seg_dir, exist_ok=True)
@@ -203,20 +243,22 @@ def download_segments(make_session, segs, seg_dir, headers, workers=8, on_progre
     def download_one(idx, url):
         nonlocal completed_count
         dest = os.path.join(seg_dir, f"{idx:05d}.ts")
-        tmp = dest + ".tmp"
+        partial = dest + ".part"
 
         # Check if already present
         if idx in results and os.path.exists(dest) and os.path.getsize(dest) > 0:
             return True
 
-        session = _get_worker_session(make_session)
-
         for attempt in range(1, max_retries + 1):
+            session = None
             try:
-                resp = session.get(url, headers=headers, timeout=60, stream=True)
+                # Some CDNs throttle reused long-lived connections after the initial
+                # burst, so intentionally use a fresh fingerprinted request per segment.
+                session = make_session()
+                resp = session.get(url, headers=headers, timeout=30, stream=True)
                 if resp.status_code == 200:
                     written = 0
-                    with open(tmp, "wb") as f:
+                    with open(partial, "wb") as f:
                         for chunk in resp.iter_content(chunk_size=65536):
                             if chunk:
                                 f.write(chunk)
@@ -229,10 +271,12 @@ def download_segments(make_session, segs, seg_dir, headers, workers=8, on_progre
                     expected = (resp.headers.get("Content-Length") or "").split(",")[0].strip()
                     if expected.isdecimal() and not resp.headers.get("Content-Encoding") and written != int(expected):
                         raise OSError(f"truncated at {written} of {expected} bytes")
-                    os.replace(tmp, dest)
+                    os.replace(partial, dest)
                     with completed_lock:
                         completed_count += 1
                         results[idx] = dest
+                        if on_segment_done:
+                            on_segment_done(idx, dest)
                         if on_progress:
                             on_progress(completed_count, len(segs))
                     return True
@@ -245,12 +289,17 @@ def download_segments(make_session, segs, seg_dir, headers, workers=8, on_progre
                 err_msg = str(e)[:50]
                 Logger.warn(f"Segment {idx + 1}/{len(segs)} attempt {attempt}/{max_retries} IO error: {err_msg}")
             except Exception as e:
-                err_msg = "timeout (60s)" if "timed out" in str(e).lower() else str(e)[:50]
+                err_msg = "timeout (30s)" if "timed out" in str(e).lower() else str(e)[:50]
                 Logger.warn(f"Segment {idx + 1}/{len(segs)} attempt {attempt}/{max_retries} error: {err_msg}")
             finally:
-                if os.path.exists(tmp):
+                if session is not None and hasattr(session, "close"):
                     try:
-                        os.remove(tmp)
+                        session.close()
+                    except Exception:
+                        pass
+                if os.path.exists(partial):
+                    try:
+                        os.remove(partial)
                     except Exception:
                         pass
             if retry_delay > 0:
@@ -422,10 +471,20 @@ def rewrite_hls_manifest(base_url, text, proxy_base, token, allowed_hosts=None):
     return "\n".join(out)
 
 
+_DASH_TAG_RE = re.compile(
+    r"<!--.*?-->"
+    r"|<BaseURL\b(?P<attrs>[^>]*)(?<!/)>(?P<url>.*?)</BaseURL\s*>"
+    r"|<(?P<close>/?)[A-Za-z_](?:[^<>\"']|\"[^\"]*\"|'[^']*')*>",
+    re.S,
+)
+
+
 def rewrite_dash_manifest(mpd_url, text, proxy_base, token, allowed_hosts=None):
     """
     Rewrites an MPD DASH manifest.
-    If <BaseURL> is present, rewrites each <BaseURL> value through proxy.
+    If <BaseURL> is present, rewrites each <BaseURL> value through proxy. A nested
+    one is resolved against the BaseURL of the element around it, as the DASH spec
+    says, because the value written back is absolute.
     If no <BaseURL> exists, injects a <BaseURL> right after <MPD ...> tag.
     SegmentTemplate/@media and friends are deliberately left untouched: they
     are templates containing $Number$/$Time$ placeholders, not URLs, and
@@ -433,23 +492,45 @@ def rewrite_dash_manifest(mpd_url, text, proxy_base, token, allowed_hosts=None):
     request URL) at request time.
     """
     parsed_mpd = urlsplit(mpd_url)
-    dir_path = parsed_mpd.path[:parsed_mpd.path.rfind("/") + 1] if "/" in parsed_mpd.path else parsed_mpd.path
-    base_dir = urlunsplit((parsed_mpd.scheme, parsed_mpd.netloc, dir_path, parsed_mpd.query, ""))
+    # One [inherited base, own base] pair per open element. The first BaseURL of an
+    # element is its own base, and the engine uses the first one too.
+    open_elements = [[mpd_url, None]]
+    rewrote_any = False
 
-    if "<BaseURL>" in text:
-        def replace_base_url(match):
-            val = match.group(1).strip()
-            full_val = urljoin(mpd_url, val)
+    def proxied(url):
+        _track_host(allowed_hosts, url)
+        # A signed URL holds "&", which must be escaped or the MPD is no longer XML.
+        return html.escape(make_proxy_url(proxy_base, url, token), quote=False)
+
+    def rewrite_tag(match):
+        nonlocal rewrote_any
+        tag = match.group(0)
+        if match.group("url") is not None:
+            rewrote_any = True
+            element = open_elements[-1]
+            val = html.unescape(match.group("url")).strip()
+            full_val = urljoin(element[0], val)
+            if element[1] is None:
+                element[1] = full_val
             if "?" not in val and parsed_mpd.query:
                 p = urlsplit(full_val)
                 full_val = urlunsplit((p.scheme, p.netloc, p.path, parsed_mpd.query, p.fragment))
-            _track_host(allowed_hosts, full_val)
-            return f"<BaseURL>{make_proxy_url(proxy_base, full_val, token)}</BaseURL>"
+            return f"<BaseURL{match.group('attrs')}>{proxied(full_val)}</BaseURL>"
+        if match.group("close") == "/":
+            if len(open_elements) > 1:
+                open_elements.pop()
+        elif match.group("close") == "" and not tag.endswith("/>"):
+            inherited, own = open_elements[-1]
+            open_elements.append([own or inherited, None])
+        return tag
 
-        return re.sub(r'<BaseURL>(.*?)</BaseURL>', replace_base_url, text)
+    rewritten = _DASH_TAG_RE.sub(rewrite_tag, text)
+    if rewrote_any:
+        return rewritten
 
-    _track_host(allowed_hosts, base_dir)
-    proxied_base_dir = make_proxy_url(proxy_base, base_dir, token)
+    dir_path = parsed_mpd.path[:parsed_mpd.path.rfind("/") + 1] if "/" in parsed_mpd.path else parsed_mpd.path
+    base_dir = urlunsplit((parsed_mpd.scheme, parsed_mpd.netloc, dir_path, parsed_mpd.query, ""))
+    proxied_base_dir = proxied(base_dir)
 
     def inject_base_url(match):
         mpd_tag = match.group(0)
@@ -658,7 +739,7 @@ def parse_args():
     p.add_argument("-H", "--header", action="append", default=[],
                    help="Custom header in 'Name: Value' format (can be specified multiple times)")
     p.add_argument("--impersonate", default="chrome",
-                   help="Browser fingerprint: chrome / chrome120 / chrome131 / edge101 / safari17_0")
+                   help="Browser fingerprint: chrome / firefox / chrome120 / chrome131 / edge101 / safari17_0")
     p.add_argument("--referer", default=None,
                    help="Referer (player page URL). Default: auto-derived from input URL domain")
     p.add_argument("--work-dir", default=".",
@@ -667,8 +748,8 @@ def parse_args():
                    help="Segment temp directory (default: cf_segments next to this script)")
     p.add_argument("--keep-segs", action="store_true",
                    help="Keep segment directory after successful merge; default is to auto-delete")
-    p.add_argument("--threads", type=int, default=0,
-                   help="Concurrent segment download threads (default: min(16, cpu*4))")
+    p.add_argument("--threads", "--thread-count", dest="threads", type=int, default=12,
+                   help="Concurrent segment downloads (default: 12, maximum: 64)")
     p.add_argument("--serve", action="store_true",
                    help="Run local HTTP manifest/segment reverse proxy server for DASH/MSS/CENC")
     return p.parse_args()
@@ -754,15 +835,37 @@ def format_variant_info(v):
     return " | ".join(parts)
 
 
-def derive_referer(url):
-    """Auto-derive scheme://netloc/ from input URL to use as default Referer."""
+def load_referer_rules(path=None):
+    """Host -> Referer map from referer-rules.json (same file the GUI reads); {} if absent or bad."""
+    path = path or os.environ.get("NRE_REFERER_RULES") or os.path.join(
+        os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "N_m3u8DL_RE_GUI", "referer-rules.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return {str(k).strip().lstrip(".").lower(): str(v).strip() for k, v in data.items() if str(k).strip() and str(v).strip()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def derive_referer(url, rules=None):
+    """Auto-derive the default Referer: a rule from referer-rules.json, else scheme://netloc/ of the input URL."""
     try:
         parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        for rule_host, referer in (load_referer_rules() if rules is None else rules).items():
+            if host == rule_host or host.endswith("." + rule_host):
+                return referer
         if parsed.scheme and parsed.netloc:
             return f"{parsed.scheme}://{parsed.netloc}/"
     except Exception:
         pass
     return url.rsplit("/", 1)[0] + "/" if "/" in url else url
+
+
+def compute_default_seg_dir(script_dir, url):
+    """Compute deterministic per-job segment directory when --seg-dir is omitted."""
+    h = hashlib.sha256((url or "").encode("utf-8")).hexdigest()[:8]
+    return os.path.join(script_dir, "cf_segments", h)
 
 
 def output_path(out_dir, output):
@@ -879,6 +982,447 @@ def probe_media_info(seg_path, ffmpeg_cmd="ffmpeg"):
         pass
 
 
+class FfmpegNotFoundError(FileNotFoundError):
+    """Raised when the FFmpeg executable itself cannot be launched."""
+
+
+class _FallbackToConcat(Exception):
+    """Internal signal to abort pipe streaming and retry with FFmpeg concat demuxer."""
+
+
+_PTS_MOD = 1 << 33
+
+
+def _pts_advances(prev_pts, curr_pts):
+    """True when curr_pts strictly follows prev_pts in 33-bit MPEG-TS wrap-around arithmetic."""
+    if prev_pts is None or curr_pts is None:
+        return True
+    return 0 < ((curr_pts - prev_pts) % _PTS_MOD) < (_PTS_MOD // 2)
+
+
+def _read_ts_33(data, offset):
+    """Decode a 33-bit MPEG-TS PES PTS or DTS timestamp starting at offset."""
+    return (
+        ((data[offset] & 0x0E) << 29)
+        | (data[offset + 1] << 22)
+        | ((data[offset + 2] & 0xFE) << 14)
+        | (data[offset + 3] << 7)
+        | (data[offset + 4] >> 1)
+    )
+
+
+def _parse_ts_packet_header(data, off):
+    """Return (pusi, pid, payload_off, pkt_end) for a 188-byte TS packet, or None if invalid/no payload."""
+    if data[off] != 0x47:
+        return None
+    pusi = bool(data[off + 1] & 0x40)
+    pid = ((data[off + 1] & 0x1F) << 8) | data[off + 2]
+    afc = (data[off + 3] >> 4) & 0x03
+    if (afc & 0x01) == 0:
+        return None
+    pkt_end = off + 188
+    payload_off = off + 4
+    if afc & 0x02:
+        if payload_off >= pkt_end:
+            return None
+        payload_off += 1 + data[payload_off]
+    if payload_off >= pkt_end:
+        return None
+    return (pusi, pid, payload_off, pkt_end)
+
+
+def _extract_pes_dts(data, payload_off, pkt_end):
+    """Extract 33-bit DTS (or PTS when DTS is absent) from a PES packet start, or None."""
+    if (
+        payload_off + 14 > pkt_end
+        or data[payload_off:payload_off + 3] != b"\x00\x00\x01"
+        or data[payload_off + 3] in (0xBC, 0xBE, 0xBF, 0xF0, 0xF1, 0xF2, 0xF8, 0xFF)
+    ):
+        return None
+    pts_dts_flags = (data[payload_off + 7] >> 6) & 0x03
+    if pts_dts_flags == 3 and payload_off + 19 <= pkt_end:
+        return _read_ts_33(data, payload_off + 14)
+    if pts_dts_flags == 2:
+        return _read_ts_33(data, payload_off + 9)
+    return None
+
+
+def inspect_ts_chunk(data):
+    """
+    Inspects leading bytes (up to 64 KiB) already in RAM for MPEG-TS framing,
+    PMT signature (pmt_pid, frozenset((es_pid, stream_type))), and per-PID first 33-bit DTS.
+    Returns (is_ts, pmt_sig, first_dts).
+    """
+    if len(data) < 188 or any(data[p * 188] != 0x47 for p in range(min(3, len(data) // 188))):
+        return (False, None, {})
+
+    limit = (min(len(data), 65536) // 188) * 188
+    pmt_pid = None
+    pmt_sig = None
+    es_pids = None
+    first_dts = {}
+
+    for off in range(0, limit, 188):
+        if data[off] != 0x47:
+            break
+        parsed = _parse_ts_packet_header(data, off)
+        if parsed is None:
+            continue
+        pusi, pid, payload_off, pkt_end = parsed
+
+        if pid == 0 and pusi and pmt_pid is None:
+            sec_off = payload_off + 1 + data[payload_off]
+            if sec_off + 8 <= pkt_end and data[sec_off] == 0x00:
+                sec_len = ((data[sec_off + 1] & 0x0F) << 8) | data[sec_off + 2]
+                loop_end = min(pkt_end, sec_off + 3 + sec_len - 4)
+                pos = sec_off + 8
+                while pos + 4 <= loop_end:
+                    prog_num = (data[pos] << 8) | data[pos + 1]
+                    prog_pid = ((data[pos + 2] & 0x1F) << 8) | data[pos + 3]
+                    if prog_num != 0:
+                        pmt_pid = prog_pid
+                        break
+                    pos += 4
+        elif pmt_pid is not None and pid == pmt_pid and pusi and pmt_sig is None:
+            sec_off = payload_off + 1 + data[payload_off]
+            if sec_off + 12 <= pkt_end and data[sec_off] == 0x02:
+                sec_len = ((data[sec_off + 1] & 0x0F) << 8) | data[sec_off + 2]
+                prog_info_len = ((data[sec_off + 10] & 0x0F) << 8) | data[sec_off + 11]
+                loop_end = min(pkt_end, sec_off + 3 + sec_len - 4)
+                pos = sec_off + 12 + prog_info_len
+                entries = set()
+                while pos + 5 <= loop_end:
+                    stream_type = data[pos]
+                    es_pid = ((data[pos + 1] & 0x1F) << 8) | data[pos + 2]
+                    es_info_len = ((data[pos + 3] & 0x0F) << 8) | data[pos + 4]
+                    entries.add((es_pid, stream_type))
+                    pos += 5 + es_info_len
+                if entries:
+                    frozen_entries = frozenset(entries)
+                    pmt_sig = (pmt_pid, frozen_entries)
+                    es_pids = frozenset(p for p, _ in frozen_entries)
+        elif pusi and pid not in (0, 0x1FFF, pmt_pid) and pid not in first_dts:
+            dts = _extract_pes_dts(data, payload_off, pkt_end)
+            if dts is not None:
+                first_dts[pid] = dts
+
+        if pmt_sig is not None and es_pids is not None and es_pids.issubset(first_dts.keys()):
+            break
+
+    return (True, pmt_sig, first_dts)
+
+
+def inspect_ts_tail_dts(data, align_offset=0, target_pids=None, tail_bytes=65536):
+    """
+    Scan backward over aligned MPEG-TS tail bytes to extract the last 33-bit DTS
+    (or PTS when DTS is absent) for each elementary stream PID.
+    """
+    aligned = data[align_offset:]
+    aligned_end = (len(aligned) // 188) * 188
+    if aligned_end < 188:
+        return {}
+    min_off = max(0, aligned_end - (tail_bytes // 188) * 188)
+    last_dts = {}
+    for off in range(aligned_end - 188, min_off - 1, -188):
+        parsed = _parse_ts_packet_header(aligned, off)
+        if parsed is None:
+            continue
+        pusi, pid, payload_off, pkt_end = parsed
+        if not pusi or pid in (0, 0x1FFF) or pid in last_dts:
+            continue
+        if target_pids is not None and pid not in target_pids:
+            continue
+        dts = _extract_pes_dts(aligned, payload_off, pkt_end)
+        if dts is not None:
+            last_dts[pid] = dts
+            if target_pids is not None and target_pids.issubset(last_dts.keys()):
+                break
+    return last_dts
+
+
+def _staging_paths(out_path):
+    """
+    Returns the sibling staging output and concat list for out_path, both removed first.
+    The names are fixed per output: Stop kills this process mid-merge, so no cleanup runs,
+    and the next merge of the same output has to find what was left behind.
+    """
+    abs_out = os.path.abspath(out_path)
+    out_dir, name = os.path.split(abs_out)
+    os.makedirs(out_dir, exist_ok=True)
+    key = hashlib.sha256(os.path.normcase(name).encode("utf-8")).hexdigest()[:12]
+    stem = os.path.join(out_dir, f".tmp_merge_{key}")
+    staging = stem + (os.path.splitext(name)[1] or ".mp4"), stem + ".txt"
+    for path in staging:
+        _cleanup_file(path)
+    return staging
+
+
+def _cleanup_file(path):
+    if path and os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def _abort_process(proc):
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    if proc.stdin is not None:
+        raw = getattr(proc.stdin, "raw", None)
+        if raw is not None:
+            try:
+                raw.close()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
+        try:
+            proc.stdin.close()
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        proc.wait()
+
+
+def merge_segments_concat(paths, out_path, ffmpeg_cmd="ffmpeg"):
+    """
+    Merges segment files via FFmpeg's concat demuxer using a sibling temp list and
+    staging output file, then atomically replaces out_path.
+    """
+    if not paths:
+        raise ValueError("No segments to merge")
+    total_bytes = sum(os.path.getsize(p) for p in paths)
+
+    tmp_out, list_path = _staging_paths(out_path)
+    try:
+        with open(list_path, "w", encoding="utf-8") as lf:
+            for p in paths:
+                escaped = os.path.abspath(p).replace("\\", "/").replace("'", "'\\''")
+                lf.write(f"file '{escaped}'\n")
+
+        cmd = [ffmpeg_cmd, "-y", "-f", "concat", "-safe", "0", "-i", list_path, "-c", "copy", tmp_out]
+        try:
+            subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+            )
+        except FileNotFoundError as exc:
+            raise FfmpegNotFoundError(str(exc)) from exc
+
+        if not os.path.exists(tmp_out) or os.path.getsize(tmp_out) == 0:
+            raise OSError("FFmpeg exited without producing a valid output file")
+        os.replace(tmp_out, out_path)
+        return total_bytes
+    finally:
+        _cleanup_file(list_path)
+        _cleanup_file(tmp_out)
+
+
+def _merge_segments_pipe(paths, out_path, ffmpeg_cmd="ffmpeg", chunk_size=4 * 1024 * 1024, base_pmt_sig=None):
+    tmp_out, _ = _staging_paths(out_path)
+    cmd = [ffmpeg_cmd, "-y", "-f", "mpegts", "-i", "pipe:0", "-c", "copy", tmp_out]
+    try:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                bufsize=chunk_size,
+            )
+        except FileNotFoundError as exc:
+            raise FfmpegNotFoundError(str(exc)) from exc
+
+        bytes_written = 0
+        write_err = None
+        prev_last_dts = {}
+        target_pids = frozenset(p for p, _ in base_pmt_sig[1]) if base_pmt_sig is not None else None
+        aborted = False
+        try:
+            for idx, path in enumerate(paths):
+                tail_buf = b""
+                seg_bytes_read = 0
+                with open(path, "rb") as source:
+                    is_first_chunk = True
+                    while True:
+                        chunk = source.read(chunk_size)
+                        if not chunk:
+                            break
+                        if idx > 0 and is_first_chunk:
+                            is_first_chunk = False
+                            seg_is_ts, seg_pmt_sig, seg_first_dts = inspect_ts_chunk(chunk)
+                            if not seg_is_ts:
+                                raise _FallbackToConcat("non-MPEG-TS segment encountered")
+                            if base_pmt_sig is not None and seg_pmt_sig is not None and seg_pmt_sig != base_pmt_sig:
+                                raise _FallbackToConcat("MPEG-TS PMT/PID signature changed across segments")
+                            if any(
+                                not _pts_advances(prev_last_dts[pid], dts)
+                                for pid, dts in seg_first_dts.items()
+                                if pid in prev_last_dts
+                            ):
+                                raise _FallbackToConcat("non-advancing per-PID MPEG-TS DTS across segments")
+                            if base_pmt_sig is None and seg_pmt_sig is not None:
+                                base_pmt_sig = seg_pmt_sig
+                                target_pids = frozenset(p for p, _ in base_pmt_sig[1])
+                        if len(chunk) >= 65536:
+                            tail_buf = chunk[-65536:]
+                        else:
+                            tail_buf = (tail_buf + chunk)[-65536:]
+                        seg_bytes_read += len(chunk)
+                        try:
+                            written = proc.stdin.write(chunk)
+                            bytes_written += len(chunk) if written is None else written
+                        except (BrokenPipeError, OSError) as err:
+                            write_err = err
+                            break
+                if write_err is not None:
+                    break
+                pad = (-(seg_bytes_read - len(tail_buf))) % 188
+                seg_tail_dts = inspect_ts_tail_dts(tail_buf, align_offset=pad, target_pids=target_pids)
+                prev_last_dts.update(seg_tail_dts)
+            if write_err is None and proc.stdin is not None:
+                try:
+                    proc.stdin.flush()
+                except (BrokenPipeError, OSError) as err:
+                    write_err = err
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except (BrokenPipeError, OSError, ValueError):
+                    pass
+            returncode = proc.wait()
+        except BaseException:
+            if not aborted:
+                _abort_process(proc)
+                aborted = True
+            raise
+
+        if returncode != 0:
+            raise subprocess.CalledProcessError(returncode, cmd)
+        if write_err is not None:
+            raise write_err
+        if not os.path.exists(tmp_out) or os.path.getsize(tmp_out) == 0:
+            raise OSError("FFmpeg exited without producing a valid output file")
+        os.replace(tmp_out, out_path)
+        return bytes_written
+    finally:
+        _cleanup_file(tmp_out)
+
+
+def merge_segments_streaming(paths, out_path, ffmpeg_cmd="ffmpeg", chunk_size=4 * 1024 * 1024, has_discontinuity=False):
+    """
+    Streams MPEG-TS segment files sequentially into FFmpeg via stdin (pipe:0)
+    to produce out_path atomically, falling back to FFmpeg's concat demuxer on
+    discontinuities, PID changes, or non-MPEG-TS segments.
+    Returns total segment bytes merged.
+    """
+    if not paths:
+        raise ValueError("No segments to merge")
+    if has_discontinuity:
+        Logger.warn("Playlist contains #EXT-X-DISCONTINUITY; using FFmpeg concat demuxer.")
+        return merge_segments_concat(paths, out_path, ffmpeg_cmd=ffmpeg_cmd)
+
+    with open(paths[0], "rb") as f:
+        head = f.read(65536)
+    is_ts, base_pmt_sig, _ = inspect_ts_chunk(head)
+    if not is_ts:
+        Logger.warn("Segments are not MPEG-TS; falling back to FFmpeg concat demuxer.")
+        return merge_segments_concat(paths, out_path, ffmpeg_cmd=ffmpeg_cmd)
+
+    try:
+        return _merge_segments_pipe(
+            paths,
+            out_path,
+            ffmpeg_cmd=ffmpeg_cmd,
+            chunk_size=chunk_size,
+            base_pmt_sig=base_pmt_sig,
+        )
+    except _FallbackToConcat as fb:
+        Logger.warn(f"Falling back to FFmpeg concat demuxer ({fb}).")
+        return merge_segments_concat(paths, out_path, ffmpeg_cmd=ffmpeg_cmd)
+
+
+def finalize_download(
+    seg_paths,
+    total_segments,
+    out_path,
+    seg_dir,
+    ffmpeg_cmd="ffmpeg",
+    keep_segs=False,
+    download_elapsed=0.0,
+    has_discontinuity=False,
+):
+    """
+    Merges contiguous downloaded segments into out_path via streaming FFmpeg pipe,
+    logs phase timing, handles partial vs complete cleanup, and returns the CLI exit code.
+    """
+    Logger.info(f"Merging {len(seg_paths)} segment(s) with FFmpeg pipe -> {out_path}")
+    try:
+        merge_started = time.perf_counter()
+        merged_bytes = merge_segments_streaming(
+            seg_paths,
+            out_path,
+            ffmpeg_cmd=ffmpeg_cmd,
+            has_discontinuity=has_discontinuity,
+        )
+        merge_elapsed = time.perf_counter() - merge_started
+        Logger.info(f"Merged {merged_bytes} byte(s) in {merge_elapsed:.3f}s")
+        Logger.info(
+            f"Timing summary: download={download_elapsed:.3f}s "
+            f"merge={merge_elapsed:.3f}s pipeline={download_elapsed + merge_elapsed:.3f}s"
+        )
+
+        if len(seg_paths) < total_segments:
+            Logger.warn(f"Partial download: saved {len(seg_paths)}/{total_segments} segments to {out_path}")
+            # A partial run is exactly the resume state: --keep-segs governs
+            # what happens to segments after a *complete* download, not
+            # whether the in-progress ones survive to be resumed. Deleting
+            # them here (the pre-resume behaviour) made every partial run
+            # destroy its own resume point under the GUI's default (unchecked)
+            # setting, so a second attempt always restarted from segment 0.
+            Logger.info(f"Segment directory kept for resume: {seg_dir}")
+            return 3
+
+        Logger.info(f"{Colors.BOLD}{Colors.GREEN}Merge complete! Saved output: {out_path}{Colors.RESET}")
+        if keep_segs:
+            Logger.info(f"Segment directory kept (--keep-segs): {seg_dir}")
+        else:
+            try:
+                shutil.rmtree(seg_dir, ignore_errors=True)
+                Logger.info(f"Cleaned up segment temp directory: {seg_dir}")
+            except Exception as e:
+                Logger.warn(f"Cleanup failed (can delete manually): {e}")
+        return 0
+    except FfmpegNotFoundError:
+        Logger.error("FFmpeg not found. Segments kept; install FFmpeg and re-run to resume, or merge manually:")
+        joined = f"{out_path}.ts"
+        if os.name == "nt":
+            print(f'    cmd /c copy /b "{os.path.join(seg_dir, "*.ts")}" "{joined}"')
+        else:
+            print(f'    cat "{seg_dir}"/*.ts > "{joined}"')
+        print(f'    {ffmpeg_cmd} -y -i "{joined}" -c copy "{out_path}"')
+        return 1
+    except subprocess.CalledProcessError as e:
+        Logger.error(f"FFmpeg merge failed: {e}")
+        Logger.warn(f"Segments kept in: {seg_dir}")
+        return 1
+    except OSError as e:
+        Logger.error(f"Segment streaming failed: {e}")
+        Logger.warn(f"Segments kept in: {seg_dir}")
+        return 1
+
+
 def main():
     _enable_ansi()
     requests = _load_http()
@@ -899,12 +1443,14 @@ def main():
 
     # Segment temp directory
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    seg_dir = a.seg_dir if a.seg_dir else os.path.join(script_dir, "cf_segments")
+    seg_dir = a.seg_dir if a.seg_dir else compute_default_seg_dir(script_dir, a.url)
     seg_dir = os.path.abspath(seg_dir)
     os.makedirs(seg_dir, exist_ok=True)
 
     headers = build_headers(referer=referer, cookie=a.cookie, user_agent=a.user_agent, custom_headers=a.header)
     s = requests.Session(impersonate=a.impersonate)
+
+    workers = max(1, min(a.threads, 64))
 
     print(f"\n{Colors.BOLD}{Colors.CYAN}N_m3u8DL-RE{Colors.RESET} {Colors.DIM}(Cloudflare TLS Bypass Module){Colors.RESET}")
     print(f"{Colors.DIM}{'=' * 75}{Colors.RESET}")
@@ -915,6 +1461,7 @@ def main():
     Logger.info(f"Headers Count              = {len(headers)}")
     Logger.info(f"Segment Temp Dir           = {seg_dir}")
     Logger.info(f"Final Output Dir           = {out_dir}")
+    Logger.info(f"Concurrent Downloads       = {workers}")
     Logger.info(f"Post-Merge Cleanup         = {'Keep (keep-segs)' if a.keep_segs else 'Auto-Delete'}")
     print(f"{Colors.DIM}{'=' * 75}{Colors.RESET}\n")
 
@@ -934,7 +1481,9 @@ def main():
         sys.exit(5)
     elif r.status_code != 200:
         Logger.error(f"M3U8 Playlist fetch status = {r.status_code}")
-        print_error_box(r.status_code, a.url, referer, bool(a.cookie))
+        # Cloudflare challenges also come as 429 and 503; a 404 is no matter of referer or cookie.
+        if r.status_code in (429, 503):
+            print_error_box(r.status_code, a.url, referer, bool(a.cookie))
         sys.exit(1)
 
     Logger.info("Content Matched: HTTP Live Streaming")
@@ -946,7 +1495,8 @@ def main():
         master_text = r.text
         Logger.info("Parsing streams...")
         Logger.warn("Master List detected, try parse all streams")
-        variants = parse_master_playlist(a.url, r.text)
+        # r.url, not a.url: after a redirect, relative links belong to the final address.
+        variants = parse_master_playlist(r.url, r.text)
         if variants:
             Logger.info(f"Extracted, there are {len(variants)} stream(s):")
             for v in variants:
@@ -985,7 +1535,7 @@ def main():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        segs.append(urljoin(a.url, line))
+        segs.append(urljoin(r.url, line))
     Logger.info(f"Parsed {len(segs)} segment(s)")
     if not segs:
         Logger.error("No segments found in m3u8 playlist. Check URL or use sub-playlist.")
@@ -995,65 +1545,43 @@ def main():
     Logger.info(f"Save Name: {os.path.basename(out_path)}")
     Logger.info("Start downloading...")
 
-    workers = a.threads if a.threads > 0 else min(16, (os.cpu_count() or 4) * 4)
     make_session = lambda: requests.Session(impersonate=a.impersonate)
 
-    contiguous_count, results = download_segments(
-        make_session, segs, seg_dir, headers, workers=workers, on_progress=print_progress
-    )
+    probed_media = False
+    def on_segment_done(idx, seg_path):
+        nonlocal probed_media
+        if idx == 0 and not probed_media:
+            probe_media_info(seg_path, ff)
+            probed_media = True
 
-    if 0 in results and os.path.exists(results[0]):
+    download_started = time.perf_counter()
+    contiguous_count, results = download_segments(
+        make_session, segs, seg_dir, headers, workers=workers, on_progress=print_progress,
+        on_segment_done=on_segment_done
+    )
+    download_elapsed = time.perf_counter() - download_started
+
+    if not probed_media and 0 in results and os.path.exists(results[0]):
         probe_media_info(results[0], ff)
 
-    Logger.info(f"Downloaded {contiguous_count}/{len(segs)} contiguous segment(s)")
+    Logger.info(f"Downloaded {contiguous_count}/{len(segs)} contiguous segment(s) in {download_elapsed:.3f}s")
     if contiguous_count == 0:
         Logger.error("No segments were downloaded successfully.")
         sys.exit(1)
 
-    lst = os.path.join(seg_dir, "list.txt")
-    with open(lst, "w", encoding="utf-8") as f:
-        for i in range(contiguous_count):
-            t = results[i]
-            f.write("file '" + os.path.abspath(t).replace("\\", "/") + "'\n")
-
-
-    Logger.info(f"Merging segments with FFmpeg -> {out_path}")
-    try:
-        subprocess.run(
-            [ff, "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out_path],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+    seg_paths = [results[i] for i in range(contiguous_count)]
+    sys.exit(
+        finalize_download(
+            seg_paths,
+            len(segs),
+            out_path,
+            seg_dir,
+            ffmpeg_cmd=ff,
+            keep_segs=a.keep_segs,
+            download_elapsed=download_elapsed,
+            has_discontinuity="#EXT-X-DISCONTINUITY" in r.text,
         )
-        if contiguous_count < len(segs):
-            Logger.warn(f"Partial download: saved {contiguous_count}/{len(segs)} segments to {out_path}")
-            # A partial run is exactly the resume state: --keep-segs governs
-            # what happens to segments after a *complete* download, not
-            # whether the in-progress ones survive to be resumed. Deleting
-            # them here (the pre-resume behaviour) made every partial run
-            # destroy its own resume point under the GUI's default (unchecked)
-            # setting, so a second attempt always restarted from segment 0.
-            Logger.info(f"Segment directory kept for resume: {seg_dir}")
-            sys.exit(3)
-
-        Logger.info(f"{Colors.BOLD}{Colors.GREEN}Merge complete! Saved output: {out_path}{Colors.RESET}")
-        if a.keep_segs:
-            Logger.info(f"Segment directory kept (--keep-segs): {seg_dir}")
-        else:
-            try:
-                shutil.rmtree(seg_dir, ignore_errors=True)
-                Logger.info(f"Cleaned up segment temp directory: {seg_dir}")
-            except Exception as e:
-                Logger.warn(f"Cleanup failed (can delete manually): {e}")
-        sys.exit(0)
-    except FileNotFoundError:
-        Logger.error("FFmpeg not found. Segments kept; merge manually:")
-        print(f'    {ff} -f concat -safe 0 -i "{lst}" -c copy "{out_path}"')
-        sys.exit(1)
-    except subprocess.CalledProcessError as e:
-        Logger.error(f"FFmpeg merge failed: {e}")
-        Logger.warn(f"Segments kept in: {seg_dir}")
-        sys.exit(1)
+    )
 
 
 if __name__ == "__main__":

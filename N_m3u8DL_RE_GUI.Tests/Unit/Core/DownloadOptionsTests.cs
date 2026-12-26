@@ -35,19 +35,19 @@ public class DownloadOptionsTests
         var options = new DownloadOptions
         {
             ExePath = @"C:\tools\N_m3u8DL-RE.exe",
-            Input = "https://surrit.com/33ece07f-3229-41eb-b189-ec2485619e02/360p/video.m3u8",
+            Input = "https://cdn.example.com/00000000-0000-4000-8000-000000000000/360p/video.m3u8",
             SaveDir = @"D:\Videos",
-            SaveName = "SurritVideo",
-            Headers = "Referer: https://missav123.com/",
+            SaveName = "SampleVideo",
+            Headers = "Referer: https://www.example.org/",
             ThreadCount = 16,
             DelAfterDone = false
         };
 
         Assert.Equal(@"C:\tools\N_m3u8DL-RE.exe", options.ExePath);
-        Assert.Equal("https://surrit.com/33ece07f-3229-41eb-b189-ec2485619e02/360p/video.m3u8", options.Input);
+        Assert.Equal("https://cdn.example.com/00000000-0000-4000-8000-000000000000/360p/video.m3u8", options.Input);
         Assert.Equal(@"D:\Videos", options.SaveDir);
-        Assert.Equal("SurritVideo", options.SaveName);
-        Assert.Equal("Referer: https://missav123.com/", options.Headers);
+        Assert.Equal("SampleVideo", options.SaveName);
+        Assert.Equal("Referer: https://www.example.org/", options.Headers);
         Assert.Equal(16, options.ThreadCount);
         Assert.False(options.DelAfterDone);
     }

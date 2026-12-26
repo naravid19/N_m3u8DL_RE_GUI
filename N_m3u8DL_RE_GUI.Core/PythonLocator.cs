@@ -10,8 +10,9 @@ namespace N_m3u8DL_RE_GUI.Core;
 
 /// <summary>
 /// Finds a Python interpreter that can <c>import curl_cffi</c>, which the Cloudflare
-/// bypass script needs. Candidate order matters: explicit CPython install paths come
-/// first (they avoid the Windows Store stub), then conda, then names resolved via PATH.
+/// bypass script needs. Candidate order matters: the Python that ships beside the app
+/// comes first, then explicit CPython install paths (they avoid the Windows Store stub),
+/// then conda, then names resolved via PATH.
 /// </summary>
 public static class PythonLocator
 {
@@ -25,6 +26,7 @@ public static class PythonLocator
     public static Task<string?> FindWithCurlCffiAsync(CancellationToken cancellationToken = default) =>
         FindWithCurlCffiAsync(
             BuildCandidates(
+                AppContext.BaseDirectory,
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
@@ -33,13 +35,16 @@ public static class PythonLocator
             cancellationToken);
 
     /// <summary>
-    /// Ordered interpreter candidates: CPython installs under Program Files and
+    /// Ordered interpreter candidates: the bundled Python (python-runtime.ps1 makes it; a build
+    /// from source has none), CPython installs under Program Files and
     /// %LOCALAPPDATA%\Programs\Python, conda installs in the user profile that actually
     /// exist, then the bare launcher names.
     /// </summary>
-    public static List<string> BuildCandidates(string? localAppData, string? programFiles, string? programFilesX86, string? userProfile)
+    public static List<string> BuildCandidates(string? appDir, string? localAppData, string? programFiles, string? programFilesX86, string? userProfile)
     {
         var candidates = new List<string>();
+        if (Combine(appDir, "python") is { } bundled && Directory.Exists(bundled))
+            candidates.Add(Path.Combine(bundled, "python.exe"));
 
         foreach (var pythonRoot in new[]
                  {

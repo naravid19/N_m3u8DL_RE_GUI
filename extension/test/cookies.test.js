@@ -120,3 +120,27 @@ test('applyMergedCookie is a no-op when mergedCookie is empty', () => {
 test('applyMergedCookie is a no-op for a null stream', () => {
   assert.strictEqual(applyMergedCookie(null, 'a=1'), null);
 });
+
+test('getMergedCookies takes only cf_clearance from the page jar, never the page session cookies', async () => {
+  // A page script can post a fake detection for any host. The page jar (HttpOnly
+  // cookies included) must not follow that URL; only cf_clearance is needed (N6).
+  const fakeApi = {
+    getAll: async ({ url }) => url === 'https://victim.example/watch'
+      ? [{ name: 'session', value: 'SECRET' }, { name: 'cf_clearance', value: 'cf' }]
+      : []
+  };
+  const res = await getMergedCookies('https://attacker.example/v.m3u8', 'https://victim.example/watch', null, fakeApi);
+  assert.equal(res, 'cf_clearance=cf');
+});
+
+test('a merged cookie on a stream with no captured headers keeps its Referer in the cURL', async () => {
+  // DOM and deep-detected streams carry headers: [] plus flat referer/userAgent.
+  // toCurl reads the flat fields only when headers is empty, so the cookie must not
+  // turn that empty list into a one-entry list.
+  const { toCurl } = await import('../lib/curl.js');
+  const stream = { url: 'https://cdn.example.com/v.m3u8', headers: [], referer: 'https://site.example.com/watch', userAgent: 'UA/1' };
+  const curl = toCurl(applyMergedCookie(stream, 'a=1'));
+  assert.match(curl, /Referer: https:\/\/site\.example\.com\/watch/);
+  assert.match(curl, /User-Agent: UA\/1/);
+  assert.match(curl, /Cookie: a=1/);
+});

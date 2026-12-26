@@ -6,10 +6,12 @@
  */
 
 import { classify, extractDispositionFilename } from './lib/classify.js';
-import { addStream, clearTab } from './lib/storage.js';
+import { addStream, clearTab, getTabCards, originOf, pageAnswered, setTabPage, setTabTitle, touchesProbes } from './lib/storage.js';
+import { splitSmallFiles } from './lib/list-policy.js';
 import { totalSizeFrom } from './lib/format.js';
 import { buildHeaderPayload, pruneInflight } from './lib/inflight-headers.js';
 import { addListenerWithExtraHeaders } from './lib/web-request.js';
+import { sendAllToGui } from './lib/native.js';
 
 const MAX_INFLIGHT = 300;
 const INFLIGHT_TTL_MS = 120000;
@@ -34,7 +36,8 @@ function updateBadge(tabId, count) {
  * The popup mutates storage directly and has no channel to this worker, so a
  * pushed badge went stale on every clear — the icon kept its old count while
  * the list was empty. Reading the change event covers add, clear, tab-clear
- * and navigation with one path.
+ * and navigation with one path. It counts videos, as the popup does: a manifest that the popup
+ * has just read can show that two streams are one video.
  */
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'session') return;
@@ -45,30 +48,29 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     const tabId = Number.parseInt(key.slice('tab_'.length), 10);
     if (!Number.isFinite(tabId)) continue;
 
-    updateBadge(tabId, Array.isArray(change.newValue) ? change.newValue.length : 0);
+    if (change.newValue?.length > 0) recount(tabId);
+    else updateBadge(tabId, 0);
+  }
+
+  // The popup reads the manifests of the tab in use.
+  if (touchesProbes(changes)) {
+    chrome.tabs.query({ active: true }).then((tabs) => tabs.forEach((tab) => recount(tab.id)));
   }
 });
 
-const tabOrigins = new Map();
-const tabPages = new Map();
+const recount = async (tabId) => updateBadge(tabId, splitSmallFiles(await getTabCards(tabId)).videos.length);
 
 const pendingStreams = [];
 let flushTimer = null;
 
-async function flushPending() {
-  if (flushTimer) {
-    clearTimeout(flushTimer);
-    flushTimer = null;
-  }
-  if (pendingStreams.length === 0) return;
-  const batch = pendingStreams.splice(0, pendingStreams.length);
-  for (const item of batch) {
-    try {
-      await addStream(item.tabId, item.payload);
-    } catch (err) {
-      console.error('[N-RE Stream Bridge] Error storing stream:', err);
-    }
-  }
+// Hands over the whole batch at once: storage works in call order, so whatever the caller
+// asks of it next comes after every one of these.
+function flushPending() {
+  clearTimeout(flushTimer);
+  flushTimer = null;
+  return Promise.all(pendingStreams.splice(0).map((item) => addStream(item.tabId, item.payload).catch((err) => {
+    console.error('[N-RE Stream Bridge] Error storing stream:', err);
+  })));
 }
 
 // Queued detections live only in memory. Best effort: write them before MV3 suspends
@@ -89,9 +91,11 @@ function queueStream(tabId, streamData) {
     cookie: streamData.cookie || null,
     origin: streamData.origin || null,
     headers: Array.isArray(streamData.headers) ? streamData.headers : [],
-    pageUrl: streamData.pageUrl || (tabId ? tabPages.get(tabId) : null) || null,
-    pageTitle: streamData.pageTitle || null,
+    pageUrl: streamData.pageUrl || null, // addStream fills in the address of the tab
     isCloudflare: Boolean(streamData.isCloudflare),
+    viaElement: Boolean(streamData.viaElement),
+    requested: Boolean(streamData.requested), // seen on the network, not only named in the data of the page
+    sentAt: streamData.sentAt,
     tabId: tabId && tabId > 0 ? tabId : null,
     timestamp: Date.now()
   };
@@ -117,6 +121,22 @@ function queueStream(tabId, streamData) {
   }
 }
 
+/**
+ * The tab of a page whose service worker sent the request, or null. Such a request has no tab
+ * of its own, only the site that asked. The Referer names the page when the worker passed the
+ * page's request on; with several tabs of the site left, the one in use is taken. To another host
+ * browsers send only the origin, which names no page. Firefox reports private and normal windows to
+ * one copy of the extension (Chrome runs two, and leaves incognito out), so those stay apart.
+ */
+async function tabOfWorker(origin, referer, incognito) {
+  if (!origin || origin === 'null') return null;
+  const tabs = (await chrome.tabs.query({})).filter((tab) =>
+    originOf(tab.url) === origin && (incognito === undefined || tab.incognito === incognito));
+  const isReferer = (tab) => referer !== `${origin}/` && tab.url.split('#')[0] === referer;
+  tabs.sort((a, b) => isReferer(b) - isReferer(a) || b.active - a.active || (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  return tabs[0]?.id ?? null;
+}
+
 // 1. Capture outgoing headers so a detected stream can be replayed.
 addListenerWithExtraHeaders(
   chrome.webRequest.onSendHeaders,
@@ -127,7 +147,7 @@ addListenerWithExtraHeaders(
     // between two tabs requesting the same manifest at once (M3) — Chrome
     // guarantees it is present on every webRequest event, so there is no
     // fallback key worth keeping a second, cross-tab-collidable copy for.
-    inFlightHeaders.set(details.requestId, buildHeaderPayload(details.requestHeaders));
+    inFlightHeaders.set(details.requestId, buildHeaderPayload(details.requestHeaders, details.timeStamp));
     pruneInflight(inFlightHeaders, { maxInflight: MAX_INFLIGHT, ttlMs: INFLIGHT_TTL_MS });
   },
   { urls: ['<all_urls>'] },
@@ -138,6 +158,11 @@ addListenerWithExtraHeaders(
 addListenerWithExtraHeaders(
   chrome.webRequest.onHeadersReceived,
   (details) => {
+    if (details.type === 'main_frame') {
+      flushPending();
+      pageAnswered(details.tabId, details.timeStamp);
+    }
+
     let contentType = null;
     let contentLength = null;
     let contentRange = null;
@@ -164,7 +189,7 @@ addListenerWithExtraHeaders(
     const { sizeBytes, isPartial } = totalSizeFrom(contentLength, contentRange, details.statusCode);
     const fallbackOrigin = details.initiator || originOf(details.originUrl);
 
-    queueStream(details.tabId, {
+    const stream = {
       url: details.url,
       kind: result.kind,
       confidence: result.confidence,
@@ -175,9 +200,21 @@ addListenerWithExtraHeaders(
       cookie: headers.cookie || null,
       origin: headers.origin || null,
       headers: headers.headersArray || [],
-      pageUrl: details.tabId ? tabPages.get(details.tabId) : null,
+      viaElement: details.type === 'media',
+      requested: true,
+      sentAt: headers.at,
       isCloudflare
-    });
+    };
+    if (details.tabId > 0) {
+      queueStream(details.tabId, stream);
+    } else {
+      tabOfWorker(fallbackOrigin, headers.referer, details.incognito)
+        .catch((err) => {
+          console.warn('[N-RE Stream Bridge] No tab found for a worker request:', err);
+          return null; // The stream still shows under All.
+        })
+        .then((tabId) => queueStream(tabId, stream));
+    }
   },
   { urls: ['<all_urls>'] },
   ['responseHeaders']
@@ -197,6 +234,20 @@ const DETECTION_SOURCES = new Map([
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') return;
 
+  // The popup hands its whole selection over here, so the sends finish even if the
+  // popup closes. content.js relays page messages to this same listener with this
+  // extension's id, so only an extension page, which has no tab, may ask.
+  if (message.type === 'NRE_SEND_BATCH') {
+    const fromExtensionPage = sender.id === chrome.runtime.id && !sender.tab &&
+      typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+    if (!fromExtensionPage || !Array.isArray(message.payloads)) {
+      sendResponse({ ok: false, reason: 'forbidden' });
+      return;
+    }
+    sendAllToGui(message.payloads.filter((p) => typeof p === 'string')).then(sendResponse);
+    return true;
+  }
+
   const tabId = sender.tab ? sender.tab.id : null;
 
   const source = DETECTION_SOURCES.get(message.type);
@@ -207,10 +258,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
 
-    if (sender.tab && sender.tab.url) {
-      tabPages.set(tabId, sender.tab.url);
-    }
-
     queueStream(tabId, {
       url: message.url,
       kind: result.kind,
@@ -219,7 +266,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       referer: message.referer || (sender.tab ? sender.tab.url : null),
       userAgent: navigator.userAgent,
       pageUrl: sender.tab ? sender.tab.url : null,
-      pageTitle: message.pageTitle || null
+      // A page may hand a manifest address to its player through the element, so that proves nothing.
+      viaElement: result.kind === 'Media' || result.kind === 'Audio'
     });
 
     sendResponse({ ok: true });
@@ -227,45 +275,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
-function originOf(url) {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (!changeInfo.url) return;
-
-  tabPages.set(tabId, changeInfo.url);
-  const nextOrigin = originOf(changeInfo.url);
-  if (!nextOrigin) return;
-
-  const previousOrigin = tabOrigins.get(tabId);
-  tabOrigins.set(tabId, nextOrigin);
-
-  if (previousOrigin && previousOrigin !== nextOrigin) {
-    clearTab(tabId);
-    updateBadge(tabId, 0);
+  if (changeInfo.url) {
+    // First what the old page still had waiting, so it goes with the rest of that page.
+    flushPending();
+    setTabPage(tabId, changeInfo.url);
   }
+  if (changeInfo.title) setTabTitle(tabId, changeInfo.title);
 });
 
 // 4. Best-effort cleanup.
 chrome.tabs.onRemoved.addListener((tabId) => {
-  tabOrigins.delete(tabId);
-  tabPages.delete(tabId);
   clearTab(tabId);
   updateBadge(tabId, 0);
 });
 
 // One-shot: 1.0.1 wrote captured cookies to storage.local, which persists on
 // disk across restarts. Clear anything it left behind.
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
   chrome.storage.local.remove(['recent_streams']);
   chrome.storage.local.get(null, (all) => {
     if (!all) return;
     const stale = Object.keys(all).filter((key) => key.startsWith('tab_'));
     if (stale.length > 0) chrome.storage.local.remove(stale);
   });
+
+  // The pages that were open already sent no event with their address and title.
+  for (const tab of await chrome.tabs.query({})) {
+    if (tab.url) setTabPage(tab.id, tab.url);
+    if (tab.title) setTabTitle(tab.id, tab.title);
+  }
 });

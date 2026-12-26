@@ -31,11 +31,11 @@ public class HeaderParserTests
     [Fact]
     public void Parse_WithCurlDashHFlagsAndQuotes_ExtractsCleanHeaders()
     {
-        string raw = "-H \"Referer: https://player.marimo.me/demo/?key=xyz\"\n-H 'User-Agent: CustomUA/1.0'";
+        string raw = "-H \"Referer: https://player.example.com/demo/?key=xyz\"\n-H 'User-Agent: CustomUA/1.0'";
         var headers = HeaderParser.Parse(raw);
 
         Assert.Equal(2, headers.Count);
-        Assert.Equal("https://player.marimo.me/demo/?key=xyz", headers["Referer"]);
+        Assert.Equal("https://player.example.com/demo/?key=xyz", headers["Referer"]);
         Assert.Equal("CustomUA/1.0", headers["User-Agent"]);
     }
 

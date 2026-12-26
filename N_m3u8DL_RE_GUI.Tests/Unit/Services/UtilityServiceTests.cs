@@ -26,6 +26,9 @@ public class UtilityServiceTests
     [InlineData(@"illegal/name\with|pipes?", "illegal_name_with_pipes_")]
     [InlineData("  valid_filename.m3u8  ", "valid_filename.m3u8")]
     [InlineData(@"..\..\Windows\evil", ".._.._Windows_evil")]
+    [InlineData("...", "")]
+    [InlineData(" . . ", "")]
+    [InlineData("Movie. . ", "Movie")]
     public void GetValidFileName_ShouldReplaceInvalidPathChars(string input, string expected)
     {
         using var service = new UtilityService();

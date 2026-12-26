@@ -156,6 +156,9 @@ public class UtilityService : IUtilityService, IDisposable
             }).Trim();
         }
 
+        // Windows drops trailing dots and spaces, so "..." would name the parent folder.
+        sanitized = sanitized.TrimEnd('.', ' ');
+
         // Windows matches DOS device names against the segment before the FIRST dot, so
         // "CON.txt.bak" is still reserved. Path.GetFileNameWithoutExtension strips only the
         // last extension and returned "CON.txt", which never matched.
@@ -173,23 +176,20 @@ public class UtilityService : IUtilityService, IDisposable
     {
         try
         {
-#pragma warning disable CA1416 // Validate platform compatibility
-            using var dialog = new System.Windows.Forms.FolderBrowserDialog
+            var dialog = new Microsoft.Win32.OpenFolderDialog
             {
-                Description = description,
-                ShowNewFolderButton = true
+                Title = description
             };
 
             if (!string.IsNullOrWhiteSpace(initialPath) && System.IO.Directory.Exists(initialPath))
             {
-                dialog.SelectedPath = initialPath;
+                dialog.InitialDirectory = initialPath;
             }
 
-            if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+            if (dialog.ShowDialog() == true)
             {
-                return dialog.SelectedPath;
+                return dialog.FolderName;
             }
-#pragma warning restore CA1416
         }
         catch (Exception ex)
         {

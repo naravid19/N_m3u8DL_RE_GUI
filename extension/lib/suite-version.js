@@ -1,6 +1,6 @@
 /**
  * The suite release this extension shipped with, generated at build time from
- * Directory.Build.props. Null when unavailable — a development load from a
+ * Directory.Build.props. Null when unavailable: a development load from a
  * tree that has never been built, or a packaging mistake.
  */
 export async function getSuiteVersion() {

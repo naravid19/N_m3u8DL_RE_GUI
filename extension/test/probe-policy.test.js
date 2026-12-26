@@ -118,3 +118,14 @@ test('detectDrm treats the dots in the FairPlay and PlayReady key formats litera
   const lookalike = '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://cdn.example.com/k",KEYFORMAT="comXappleXstreamingkeydelivery"\n';
   assert.equal(detectDrm(lookalike), false);
 });
+
+test('a page that could not ask is not reported as refused from the page', () => {
+  const message = describeProbeFailure({
+    hadTab: true,
+    pageResult: { ok: false, status: 0, error: 'Failed to fetch' },
+    directResult: { ok: false, status: 403 }
+  });
+
+  assert.doesNotMatch(message, /from the page|expired/i);
+  assert.match(message, /403/);
+});

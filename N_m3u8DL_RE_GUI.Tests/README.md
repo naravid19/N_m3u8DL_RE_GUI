@@ -61,16 +61,16 @@ dotnet test --filter "FullyQualifiedName~Tests.Integration"
 
 ## 🔗 Test URLs & Context (Provided Targets)
 
-The test suite includes dedicated validation for user-provided real-world streaming formats:
+The test suite includes dedicated validation for real-world stream URL shapes, on reserved example hosts:
 
-1. **Cloudflare-Protected / Surrit Stream (with Referrer)**
-   - **Stream URL:** `https://surrit.com/33ece07f-3229-41eb-b189-ec2485619e02/360p/video.m3u8`
-   - **Referrer:** `https://missav123.com/`
+1. **Cloudflare-Protected CDN Stream (with Referrer)**
+   - **Stream URL:** `https://cdn.example.com/00000000-0000-4000-8000-000000000000/360p/video.m3u8`
+   - **Referrer:** `https://www.example.org/`
    - **Test Target:** Verified in `LiveStreamValidationTests` and `ArgsBuilderTests` for correct `-H "Referer: ..."` parameter construction.
 
-2. **Open HLS / M3U8 Stream (AnimeIndy)**
-   - **Stream URL:** `https://hls.animeindy.com:8443/vid/MN8fWZAdg/video.mp4/playlist.m3u8`
-   - **Test Target:** Verified in `LiveStreamValidationTests` for HTTP reachability and CLI argument building.
+2. **Open HLS / M3U8 Stream**
+   - **Stream URL:** `https://cdn.example.com:8443/vid/sample/video.mp4/playlist.m3u8`
+   - **Test Target:** Verified in `LiveStreamValidationTests` for URL validation and CLI argument building.
 
 ---
 

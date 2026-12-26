@@ -50,6 +50,23 @@ public class LanguageUsageParityTests
         var xaml = ProjectSource.ReadFile("MainWindow.xaml");
         var codeBehind = ProjectSource.ReadFile("MainWindow.xaml.cs");
         var pickerWindows = ProjectSource.ReadFile(System.IO.Path.Combine("Views", "AbyssQualityWindow.xaml"));
+        var doctorWindow = ProjectSource.ReadFile(System.IO.Path.Combine("Views", "EngineDoctorWindow.xaml"));
+        var doctorCodeBehind = ProjectSource.ReadFile(System.IO.Path.Combine("Views", "EngineDoctorWindow.xaml.cs"));
+        var toolCheckMapper = ProjectSource.ReadFile(System.IO.Path.Combine("Services", "ToolCheckRowMapper.cs"));
+        var toolCheckResolver = ProjectSource.ReadFile(System.IO.Path.Combine("Services", "ToolCheckStateResolver.cs"));
+        var jobRowViewModel = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "JobRowViewModel.cs"));
+        var jobOutputViewerViewModel = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "JobOutputViewerViewModel.cs"));
+        var closeConfirmWindow = ProjectSource.ReadFile(System.IO.Path.Combine("Views", "CloseConfirmationWindow.xaml"));
+        var closeConfirmViewModel = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "CloseConfirmationViewModel.cs"));
+        var resumeBannerText = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "ResumeBannerText.cs"));
+        var discardConfirmWindow = ProjectSource.ReadFile(System.IO.Path.Combine("Views", "DiscardConfirmationWindow.xaml"));
+        var discardConfirmViewModel = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "DiscardConfirmationViewModel.cs"));
+        var sidebarBadge = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "SidebarBadge.cs"));
+        var settingsValidation = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "SettingsPathValidation.cs"));
+        var newDownloadValidation = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "NewDownloadValidation.cs"));
+        var importSummaryFormatter = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "ImportSummaryFormatter.cs"));
+        var setupCheckRowBuilder = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "SetupCheckRowBuilder.cs"));
+        var dropOverlayFormatter = ProjectSource.ReadFile(System.IO.Path.Combine("ViewModels", "DropOverlayFormatter.cs"));
         var masterDoc = XDocument.Parse(ProjectSource.ReadFile(System.IO.Path.Combine("Resources", "Languages", "Strings.en-US.xaml")));
 
         var defined = masterDoc.Root!.Elements()
@@ -60,9 +77,26 @@ public class LanguageUsageParityTests
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         referenced.UnionWith(ExtractKeys(xaml, DynamicResourcePattern));
         referenced.UnionWith(ExtractKeys(pickerWindows, DynamicResourcePattern));
+        referenced.UnionWith(ExtractKeys(doctorWindow, DynamicResourcePattern));
         referenced.UnionWith(ExtractKeys(codeBehind, DynamicResourcePattern));
         referenced.UnionWith(ExtractKeys(codeBehind, GetStringPattern));
         referenced.UnionWith(ExtractKeys(codeBehind, SetResourceReferencePattern));
+        referenced.UnionWith(ExtractKeys(doctorCodeBehind, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(toolCheckMapper, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(toolCheckResolver, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(jobRowViewModel, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(jobOutputViewerViewModel, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(closeConfirmWindow, DynamicResourcePattern));
+        referenced.UnionWith(ExtractKeys(closeConfirmViewModel, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(resumeBannerText, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(discardConfirmWindow, DynamicResourcePattern));
+        referenced.UnionWith(ExtractKeys(discardConfirmViewModel, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(sidebarBadge, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(settingsValidation, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(newDownloadValidation, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(importSummaryFormatter, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(setupCheckRowBuilder, GetStringPattern));
+        referenced.UnionWith(ExtractKeys(dropOverlayFormatter, GetStringPattern));
 
         // A sanity floor on the extraction itself: if this collapses to a
         // handful of keys, the regexes stopped matching the real file shape

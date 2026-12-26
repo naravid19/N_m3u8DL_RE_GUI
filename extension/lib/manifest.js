@@ -67,6 +67,40 @@ export function describeVariant(v) {
   return kind;
 }
 
+function resolveUrl(uri, baseUrl) {
+  try {
+    return new URL(uri, baseUrl).href;
+  } catch {
+    return uri;
+  }
+}
+
+/**
+ * How long the video of a manifest is, in seconds, and whether it is still being broadcast.
+ * An HLS list of qualities says neither; the playlist of one quality does.
+ */
+export function parseTiming(text) {
+  const vod = (duration) => ({ duration: duration > 0 ? duration : null, live: false });
+  const live = { duration: null, live: true };
+
+  if (text.includes('#EXTM3U')) {
+    if (!text.includes('#EXTINF:')) return vod(null);
+    if (!/^#EXT-X-(ENDLIST|PLAYLIST-TYPE:\s*VOD)/m.test(text)) return live;
+    return vod([...text.matchAll(/^#EXTINF:\s*([\d.]+)/gm)].reduce((sum, m) => sum + Number(m[1]), 0));
+  }
+
+  const mpd = /<MPD\b[^>]*>/i.exec(text)?.[0];
+  if (mpd) {
+    if (/\btype=["']dynamic["']/i.test(mpd)) return live;
+    const [, d, h, m, s] = /mediaPresentationDuration=["']P(?:\d+Y)?(?:\d+M)?(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?["']/i.exec(mpd) ?? [];
+    return vod((d || 0) * 86400 + (h || 0) * 3600 + (m || 0) * 60 + Number(s || 0));
+  }
+
+  const mss = /<SmoothStreamingMedia\b[^>]*>/i.exec(text)?.[0] ?? '';
+  if (/\bIsLive=["']true["']/i.test(mss)) return live;
+  return vod(Number(/\bDuration=["'](\d+)["']/i.exec(mss)?.[1]) / Number(/\bTimeScale=["'](\d+)["']/i.exec(mss)?.[1] ?? 1e7));
+}
+
 /**
  * Parses an HLS Master Playlist text into a sorted list of Variant objects.
  */
@@ -108,15 +142,12 @@ export function parseHlsMaster(text, baseUrl) {
       }
     }
 
-    const bandwidth = attrs.BANDWIDTH ? Number.parseInt(attrs.BANDWIDTH, 10) : null;
+    // The engine reads the average when there is one, and videoSelector filters on it.
+    const bandwidth = Number.parseInt(attrs['AVERAGE-BANDWIDTH'] || attrs.BANDWIDTH, 10) || null;
     const codecs = attrs.CODECS || null;
 
-    let resolvedUrl = uri;
-    try {
-      resolvedUrl = new URL(uri, baseUrl).href;
-    } catch {
-      // keep relative or original uri on error
-    }
+    // Apple asks for a sound-only variant for slow connections. It is picked like any other.
+    const audioOnly = Boolean(codecs) && codecs.split(',').every((c) => /^\s*(mp4a|ac-3|ec-3|ac-4|opus|flac|alac)/i.test(c));
 
     const variant = {
       kind: 'video',
@@ -124,10 +155,11 @@ export function parseHlsMaster(text, baseUrl) {
       height: Number.isFinite(height) ? height : null,
       bandwidth: Number.isFinite(bandwidth) ? bandwidth : null,
       codecs,
-      url: resolvedUrl,
+      audioOnly,
+      url: resolveUrl(uri, baseUrl),
       label: ''
     };
-    variant.label = describeVariant(variant);
+    variant.label = describeVariant(audioOnly ? { ...variant, kind: 'audio only' } : variant);
 
     variants.push(variant);
   }
@@ -152,7 +184,7 @@ export function parseHlsMaster(text, baseUrl) {
       codecs: null,
       lang: attrs.LANGUAGE || null,
       name: attrs.NAME || null,
-      url: null,
+      url: attrs.URI ? resolveUrl(attrs.URI, baseUrl) : null,
       label: attrs.NAME || attrs.LANGUAGE || mediaKind
     });
   }
@@ -175,6 +207,18 @@ export function trackSelector(v) {
 }
 
 /**
+ * The --select-video expression for exactly this rendition. `res` is a regular expression over
+ * "WIDTHxHEIGHT" in the engine, so a bare height also matched other sizes ("144*" took
+ * 2560x1440), and two renditions of one size differ only in bandwidth, which it takes in Kbps.
+ */
+export function videoSelector(v) {
+  const parts = [];
+  if (v.width && v.height) parts.push(`res="${v.width}x${v.height}$"`);
+  if (v.bandwidth) parts.push(`bwMin=${Math.floor(v.bandwidth / 1000)}:bwMax=${Math.ceil(v.bandwidth / 1000)}`);
+  return parts.join(':') || 'best';
+}
+
+/**
  * ponytail: Regex-based MPD parser for standard single-period DASH manifests.
  * Upgrade path: if complex multi-Period dynamic MPDs are needed, replace with lightweight XML parser.
  */
@@ -190,15 +234,17 @@ export function parseDashManifest(text, baseUrl) {
     // Determine AdaptationSet kind from mimeType / contentType / lang
     const mimeMatch = /mimeType=["']([^"']+)["']/i.exec(chunk);
     const mime = (mimeMatch ? mimeMatch[1] : '').toLowerCase();
+    if (mime.startsWith('image/')) continue; // thumbnails for the seek bar
     const isAudio = mime.includes('audio') || /contentType=["']audio["']/i.test(chunk);
-    const isText = /contentType=["']text["']/i.test(chunk) || /^(text\/|application\/(ttml|x-subrip))/.test(mime);
+    const isText = /contentType=["']text["']/i.test(chunk) || /^(text\/|application\/(ttml|x-subrip))/.test(mime) ||
+      /\bcodecs=["'](stpp|wvtt)/i.test(chunk);
     const kind = isAudio ? 'audio' : isText ? 'subtitle' : 'video';
     const langMatch = /\blang=["']([^"']+)["']/i.exec(chunk.split(/<Representation/i)[0]);
 
-    // Parse AdaptationSet level dimension fallback (width / maxWidth, height / maxHeight)
-    const adaptWidthMatch = /\b(?:width|maxWidth)=["'](\d+)["']/i.exec(chunk);
+    // The AdaptationSet's height (or maxHeight) names a Representation that has none. Its width
+    // is left out: the engine reads sizes from the Representation only, and a variant with
+    // both would be filtered by a size the engine never sees.
     const adaptHeightMatch = /\b(?:height|maxHeight)=["'](\d+)["']/i.exec(chunk);
-    const adaptWidth = adaptWidthMatch ? Number.parseInt(adaptWidthMatch[1], 10) : null;
     const adaptHeight = adaptHeightMatch ? Number.parseInt(adaptHeightMatch[1], 10) : null;
 
     // Parse each <Representation ... /> or <Representation ...> inside
@@ -213,7 +259,7 @@ export function parseDashManifest(text, baseUrl) {
       const bwMatch = /\bbandwidth=["'](\d+)["']/i.exec(repAttrs);
       const codecsMatch = /\bcodecs=["']([^"']+)["']/i.exec(repAttrs);
 
-      const width = widthMatch ? Number.parseInt(widthMatch[1], 10) : adaptWidth;
+      const width = widthMatch && heightMatch ? Number.parseInt(widthMatch[1], 10) : null;
       const height = heightMatch ? Number.parseInt(heightMatch[1], 10) : adaptHeight;
       const bandwidth = bwMatch ? Number.parseInt(bwMatch[1], 10) : null;
       const codecs = codecsMatch ? codecsMatch[1] : null;

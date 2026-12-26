@@ -117,6 +117,8 @@ export function parseUrlParts(url) {
   };
 }
 
+const GUESSABLE_TYPES = new Set(['xmlhttprequest', 'media', 'other']);
+
 /** Statuses that mean the server actually served the thing. 0 is the
  *  content-script path, where no HTTP exchange was observed. */
 const USABLE_STATUSES = new Set([0, 200, 204, 206, 301, 302, 303, 304, 307, 308]);
@@ -175,10 +177,15 @@ export function classify(url, mimeType, status, type, dispositionFilename = null
   if (/\.m3u8(\/|$)/i.test(parts.path)) return high('HLS');
   if (/\.m3u(\/|$)/i.test(parts.path)) return high('HLS');
   if (/\.mpd(\/|$)/i.test(parts.path)) return high('DASH');
-  if (/\.isml?(\/|$)/i.test(parts.path)) return high('MSS');
 
   const byMime = classifyByMime(mime);
   if (byMime) return high(byMime);
+
+  // An .ism folder also holds the fragments of the stream, for HLS and DASH too. Only its
+  // manifest is a stream: a list full of fragments pushes the manifest out.
+  if (/\.isml?\//.test(parts.path) && !MEDIA_EXTENSIONS.has(parts.ext)) {
+    return /\/manifest(\([^/]*\))?$/.test(parts.path) ? high('MSS') : null;
+  }
 
   const NON_MANIFEST_MIMES = ['application/json', 'text/html', 'text/plain'];
 
@@ -214,8 +221,9 @@ export function classify(url, mimeType, status, type, dispositionFilename = null
     }
   }
 
-  // Below here we are guessing. Manifest kinds only.
-  const byQuery = classifyByQuery(parts.search);
+  // Below here we are guessing. Manifest kinds only, and only for requests that can fetch one:
+  // a player page often has the address of its stream in its own.
+  const byQuery = GUESSABLE_TYPES.has(type) ? classifyByQuery(parts.search) : null;
   if (byQuery) return low(byQuery);
 
   if (type === 'media') return low('Media');

@@ -64,6 +64,22 @@ export function formatRelativeTime(ts) {
   return `${Math.floor(min / 60)}h ago`;
 }
 
+/** "1 stream", "2 streams". */
+export function countStreams(n) {
+  return `${n} stream${n === 1 ? '' : 's'}`;
+}
+
+/** What the empty list says. Browser pages give an extension no events, so it does not listen there. */
+export function emptyListText(view, tabUrl) {
+  if (view === 'all') {
+    return { title: 'No streams yet', lede: 'Streams from every tab show up here.', listening: true };
+  }
+  if (tabUrl && !/^(https?|file):/i.test(tabUrl)) {
+    return { title: 'Nothing to capture on this page', lede: 'The browser keeps extensions out of its own pages.', listening: false };
+  }
+  return { title: 'Listening on this tab', lede: 'Streams show up here the moment a page requests one.', listening: true };
+}
+
 /**
  * Formats bandwidth (bits per second) into a clean Mbps / kbps string.
  */
@@ -102,42 +118,6 @@ export function elideUrl(url, max = 40) {
   const tailLen = max - 1 - headLen;
 
   return `${url.slice(0, headLen)}…${url.slice(-tailLen)}`;
-}
-
-/**
- * Produces a human-readable role explanation for a stream item.
- */
-export function describeRole(item) {
-  if (!item) return '';
-  if (item.confidence === 'low') {
-    return 'Might not be a video';
-  }
-  switch (item.kind) {
-    case 'HLS':
-    case 'DASH':
-    case 'MSS':
-      return 'Video + audio · every quality';
-    case 'Media':
-      return 'Video only · one quality';
-    case 'Audio':
-      return 'Audio only';
-    case 'Abyss':
-      return 'Player page · full video';
-    default:
-      return 'Stream';
-  }
-}
-
-/**
- * Produces a concise descriptor for a stream item leading with its role.
- */
-export function describeStream(item) {
-  if (!item) return '';
-
-  const role = describeRole(item);
-  const size = formatBytes(item.sizeBytes, Boolean(item.isPartial));
-
-  return [role, size].filter(Boolean).join(' · ');
 }
 
 /**

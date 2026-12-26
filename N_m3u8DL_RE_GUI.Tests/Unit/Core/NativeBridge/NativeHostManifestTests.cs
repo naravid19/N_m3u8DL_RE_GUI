@@ -46,20 +46,76 @@ public class NativeHostManifestTests
         Assert.Contains(@"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.nm3u8dlre.gui", paths);
     }
 
-    [Theory]
-    [InlineData("chrome-extension://ecdmbdclbopgpbbhdelncjhbnapnblgd/", true)]
-    [InlineData("chrome-extension://someotherid/", true)]
-    [InlineData("--native-host", false)]
-    [InlineData(@"C:\video\playlist.m3u8", false)]
-    public void RecognisesANativeHostLaunchByItsFirstArgument(string arg, bool expected)
+    [Fact]
+    public void BuildJson_DoesNotContainAllowedExtensions()
     {
-        Assert.Equal(expected, NativeHostManifest.IsNativeHostLaunch(new[] { arg }));
+        var json = NativeHostManifest.BuildJson(@"C:\Apps\N_m3u8DL_RE_GUI.exe");
+        using var doc = JsonDocument.Parse(json);
+        Assert.False(doc.RootElement.TryGetProperty("allowed_extensions", out _));
     }
 
     [Fact]
-    public void ANormalLaunchHasNoArguments()
+    public void BuildsAManifestFirefoxAccepts()
     {
-        Assert.False(NativeHostManifest.IsNativeHostLaunch(System.Array.Empty<string>()));
+        var json = NativeHostManifest.BuildFirefoxJson(@"C:\Apps\N_m3u8DL_RE_GUI.exe");
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        Assert.Equal("com.nm3u8dlre.gui", root.GetProperty("name").GetString());
+        Assert.Equal("stdio", root.GetProperty("type").GetString());
+        Assert.Equal(@"C:\Apps\N_m3u8DL_RE_GUI.exe", root.GetProperty("path").GetString());
+
+        Assert.False(root.TryGetProperty("allowed_origins", out _));
+
+        var extensions = root.GetProperty("allowed_extensions");
+        Assert.Equal(1, extensions.GetArrayLength());
+        Assert.Equal("nre-stream-bridge@naravid19", extensions[0].GetString());
+    }
+
+    [Fact]
+    public void FirefoxRegistryKeyPathPointsToMozilla()
+    {
+        Assert.Equal(@"Software\Mozilla\NativeMessagingHosts\com.nm3u8dlre.gui", NativeHostManifest.FirefoxRegistryKeyPath);
+    }
+
+    [Theory]
+    [InlineData(new[] { "chrome-extension://ecdmbdclbopgpbbhdelncjhbnapnblgd/" }, true)]
+    [InlineData(new[] { "chrome-extension://someotherid/" }, true)]
+    [InlineData(new[] { @"C:\x\native-host-firefox.json", "nre-stream-bridge@naravid19" }, true)]
+    [InlineData(new[] { "--native-host" }, false)]
+    [InlineData(new[] { @"C:\video\playlist.m3u8" }, false)]
+    [InlineData(new[] { "something" }, false)]
+    [InlineData(new[] { "a", "other@id" }, false)]
+    [InlineData(new string[0], false)]
+    public void RecognisesNativeHostLaunchArguments(string[] args, bool expected)
+    {
+        Assert.Equal(expected, NativeHostManifest.IsNativeHostLaunch(args));
+    }
+
+    [Theory]
+    [InlineData("{\"version\":\"1.4.7\"}", "1.4.7")]
+    [InlineData("{\"name\":\"no version\"}", null)]
+    [InlineData("{ half a file", null)]
+    [InlineData("[]", null)]
+    [InlineData(null, null)]
+    public void ThePingReplyTellsBothVersionsAndAlwaysAnswers(string? manifest, string? extension)
+    {
+        using var reply = JsonDocument.Parse(NativeHostManifest.BuildPingReply(new Version(2, 1, 9, 0), manifest, running: false));
+
+        Assert.True(reply.RootElement.GetProperty("ok").GetBoolean());
+        Assert.Equal("2.1.9", reply.RootElement.GetProperty("version").GetString());
+        Assert.Equal(extension, reply.RootElement.GetProperty("extension").GetString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ThePingReplyTellsWhetherTheWindowIsOpen(bool running)
+    {
+        using var reply = JsonDocument.Parse(NativeHostManifest.BuildPingReply(new Version(2, 1, 9, 0), null, running));
+
+        Assert.Equal(running, reply.RootElement.GetProperty("running").GetBoolean());
     }
 
     [Fact]
@@ -151,6 +207,8 @@ public class NativeHostManifestTests
         Assert.Equal(0, proc.ExitCode);
         Assert.NotNull(response);
         Assert.Contains("\"ok\":true", response);
+        // The popup compares this with the latest release.
+        Assert.Contains($"\"version\":\"{System.Diagnostics.FileVersionInfo.GetVersionInfo(exePath!).FileVersion![..^2]}\"", response);
     }
 
     /// <summary>

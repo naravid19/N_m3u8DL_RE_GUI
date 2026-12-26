@@ -19,7 +19,7 @@ function send(message, runtime) {
           return;
         }
         if (response && response.ok) {
-          resolve({ ok: true });
+          resolve({ ...response, ok: true });
           return;
         }
         resolve({ ok: false, reason: (response && response.error) || 'rejected' });
@@ -35,11 +35,40 @@ export function sendToGui(payload, runtime = chrome.runtime) {
   return send({ type: 'capture', payload }, runtime);
 }
 
+const asVersion = (value) => (/^\d+(\.\d+){1,3}$/.test(value) ? String(value) : null);
+
 /**
- * Whether the GUI is installed and registered. Sends no payload, so probing
- * can never queue a download by accident.
+ * The linked GUI: its version and the version of the extension in its folder,
+ * each null when it does not tell (2.1.8 and older), and whether its window is
+ * closed. Null when the GUI is not installed and registered. Sends no payload, so probing can never queue a
+ * download by accident.
  */
-export async function isGuiAvailable(runtime = chrome.runtime) {
-  const result = await send({ type: 'ping' }, runtime);
-  return result.ok;
+export async function getApp(runtime = chrome.runtime) {
+  const reply = await send({ type: 'ping' }, runtime);
+  return reply.ok ? { version: asVersion(reply.version), extension: asVersion(reply.extension), closed: reply.running === false } : null;
+}
+
+/**
+ * Sends payloads one at a time, in order, and returns one result per payload it
+ * tried. Stops at the first 'unavailable': the host is gone and every later send
+ * would fail the same way.
+ */
+export async function sendEach(payloads, send) {
+  const results = [];
+  for (const payload of payloads) {
+    let result;
+    try {
+      result = await send(payload);
+    } catch (err) {
+      result = { ok: false, reason: (err && err.message) || 'error' };
+    }
+    results.push(result);
+    if (!result || (!result.ok && result.reason === 'unavailable')) break;
+  }
+  return results;
+}
+
+/** Hands a whole selection to the GUI; see sendEach. */
+export function sendAllToGui(payloads, runtime = chrome.runtime) {
+  return sendEach(payloads, (payload) => sendToGui(payload, runtime));
 }

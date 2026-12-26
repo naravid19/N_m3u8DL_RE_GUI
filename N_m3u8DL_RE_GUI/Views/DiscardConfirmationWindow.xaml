@@ -1,0 +1,151 @@
+<Window x:Class="N_m3u8DL_RE_GUI.Views.DiscardConfirmationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding TitleText}"
+        Width="520" MinWidth="460"
+        SizeToContent="Height"
+        MinHeight="240" MaxHeight="520"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource SurfacePanelBrush}"
+        FocusManager.FocusedElement="{Binding ElementName=Button_Keep}">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/N_m3u8DL_RE_GUI;component/Resources/PickerStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="24,20,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title and lead -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock x:Name="TextBlock_Title"
+                       Text="{Binding TitleText}"
+                       FontWeight="SemiBold" FontSize="18"
+                       Foreground="{DynamicResource InkBrush}" Margin="0,0,0,6"/>
+            <TextBlock x:Name="TextBlock_Lead"
+                       Text="{DynamicResource Str_DiscardConfirmLead}"
+                       FontSize="13" Foreground="{DynamicResource InkSecondaryBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <!-- Discard Details Inset Box -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource SurfaceFieldBrush}"
+                BorderBrush="{DynamicResource LineBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="100"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Download Row -->
+                <TextBlock Grid.Row="0" Grid.Column="0"
+                           Text="{DynamicResource Str_DiscardConfirmDownloadLabel}"
+                           Foreground="{DynamicResource InkMutedBrush}"
+                           FontSize="13" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                <TextBlock Grid.Row="0" Grid.Column="1"
+                           x:Name="TextBlock_DiscardDownloadName"
+                           Text="{Binding DownloadName}"
+                           ToolTip="{Binding DownloadName}"
+                           FontWeight="SemiBold" FontSize="13"
+                           Foreground="{DynamicResource InkBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" Margin="0,0,0,10"
+                           AutomationProperties.AutomationId="TextBlock_DiscardDownloadName"
+                           AutomationProperties.Name="{Binding DownloadRowAccessibleName}"/>
+
+                <!-- On disk Row -->
+                <TextBlock Grid.Row="1" Grid.Column="0"
+                           Text="{DynamicResource Str_DiscardConfirmOnDiskLabel}"
+                           Foreground="{DynamicResource InkMutedBrush}"
+                           FontSize="13" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                <TextBlock Grid.Row="1" Grid.Column="1"
+                           x:Name="TextBlock_DiscardSizeOnDisk"
+                           Text="{Binding SizeOnDisk}"
+                           ToolTip="{Binding SizeOnDisk}"
+                           FontSize="13"
+                           Foreground="{DynamicResource InkBrush}"
+                           VerticalAlignment="Center" Margin="0,0,0,10"
+                           AutomationProperties.AutomationId="TextBlock_DiscardSizeOnDisk"
+                           AutomationProperties.Name="{Binding SizeRowAccessibleName}"/>
+
+                <!-- Folder Row -->
+                <TextBlock Grid.Row="2" Grid.Column="0"
+                           Text="{DynamicResource Str_DiscardConfirmFolderLabel}"
+                           Foreground="{DynamicResource InkMutedBrush}"
+                           FontSize="13" VerticalAlignment="Top" Margin="0,0,12,0"/>
+                <TextBox Grid.Row="2" Grid.Column="1"
+                         x:Name="TextBox_Folder"
+                         Text="{Binding FolderPathDisplay, Mode=OneWay}"
+                         ToolTip="{Binding FolderPathDisplay, Mode=OneWay}"
+                         IsReadOnly="True"
+                         IsUndoEnabled="False"
+                         TextWrapping="Wrap"
+                         BorderThickness="0"
+                         Padding="0" Margin="-2,3,0,0"
+                         Background="Transparent"
+                         Foreground="{DynamicResource InkSecondaryBrush}"
+                         FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
+                         FontSize="12"
+                         AutomationProperties.AutomationId="TextBox_DiscardFolder"
+                         AutomationProperties.Name="{Binding FolderRowAccessibleName}"/>
+            </Grid>
+        </Border>
+
+        <!-- Footer: note on the left, buttons on the right -->
+        <Grid Grid.Row="2" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0"
+                       x:Name="TextBlock_Foot"
+                       Text="{DynamicResource Str_DiscardConfirmFoot}"
+                       FontSize="12"
+                       Foreground="{DynamicResource InkMutedBrush}"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center"
+                       Margin="0,0,16,0"/>
+
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <Button x:Name="Button_Keep"
+                        Content="{DynamicResource Str_DiscardConfirmKeep}"
+                        AutomationProperties.AutomationId="Button_Keep"
+                        AutomationProperties.Name="{DynamicResource Str_DiscardConfirmKeep}"
+                        IsCancel="True"
+                        IsDefault="True"
+                        Click="Button_Keep_Click"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        MinWidth="100"
+                        Margin="0,0,8,0"/>
+                <Button x:Name="Button_Delete"
+                        Content="{Binding DeleteButtonText}"
+                        AutomationProperties.AutomationId="Button_Delete"
+                        AutomationProperties.Name="{Binding DeleteButtonAccessibleName}"
+                        Click="Button_Delete_Click"
+                        Style="{StaticResource DangerButtonStyle}"
+                        MinWidth="130"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

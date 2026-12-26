@@ -44,3 +44,8 @@ test('parseMssManifest returns empty for non-MSS content', () => {
   assert.deepEqual(parseMssManifest('', MSS_URL), []);
   assert.deepEqual(parseMssManifest(null, MSS_URL), []);
 });
+
+test('a text track is a subtitle, not a quality of the video', () => {
+  const variants = parseMssManifest('<SmoothStreamingMedia><StreamIndex Type="video"><QualityLevel Bitrate="5000000" MaxWidth="1920" MaxHeight="1080"/></StreamIndex><StreamIndex Type="text"><QualityLevel Bitrate="1000"/></StreamIndex></SmoothStreamingMedia>', 'https://cdn.example.com/a.ism/manifest');
+  assert.deepEqual(variants.map((v) => v.kind), ['video', 'subtitle']);
+});

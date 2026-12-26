@@ -50,6 +50,25 @@ public static class NativeHostRegistrar
                     Trace.WriteLine($"Native host registration skipped for {keyPath}: {ex.Message}");
                 }
             }
+
+            var firefoxManifestPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "N_m3u8DL_RE_GUI",
+                "native-host-firefox.json");
+
+            var firefoxJson = NativeHostManifest.BuildFirefoxJson(exePath);
+            if (!File.Exists(firefoxManifestPath) || File.ReadAllText(firefoxManifestPath) != firefoxJson)
+                File.WriteAllText(firefoxManifestPath, firefoxJson, new UTF8Encoding(false));
+
+            try
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(NativeHostManifest.FirefoxRegistryKeyPath);
+                key?.SetValue(null, firefoxManifestPath);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"Native host registration skipped for {NativeHostManifest.FirefoxRegistryKeyPath}: {ex.Message}");
+            }
         }
         catch (Exception ex)
         {

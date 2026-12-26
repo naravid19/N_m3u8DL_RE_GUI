@@ -1,0 +1,130 @@
+<Window x:Class="N_m3u8DL_RE_GUI.Views.CloseConfirmationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding TitleText}"
+        Width="540" MinWidth="480"
+        SizeToContent="Height"
+        MinHeight="240" MaxHeight="520"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource SurfacePanelBrush}"
+        FocusManager.FocusedElement="{Binding ElementName=Button_KeepOpen}">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/N_m3u8DL_RE_GUI;component/Resources/PickerStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="24,20,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title and lead -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock x:Name="TextBlock_Title"
+                       Text="{Binding TitleText}"
+                       FontWeight="SemiBold" FontSize="18"
+                       Foreground="{DynamicResource InkBrush}" Margin="0,0,0,6"/>
+            <TextBlock x:Name="TextBlock_Lead"
+                       Text="{DynamicResource Str_CloseConfirmLead}"
+                       FontSize="13" Foreground="{DynamicResource InkSecondaryBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <!-- Active jobs list -->
+        <ListBox Grid.Row="1"
+                 x:Name="List_ActiveJobs"
+                 AutomationProperties.Name="{DynamicResource Str_CloseConfirmActiveJobsList}"
+                 ItemsSource="{Binding Jobs}"
+                 Background="{DynamicResource SurfaceFieldBrush}"
+                 BorderBrush="{DynamicResource LineBrush}"
+                 BorderThickness="1"
+                 MaxHeight="220"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 HorizontalContentAlignment="Stretch">
+            <ListBox.ItemContainerStyle>
+                <!-- A list to read, not to choose from: a line under each row. -->
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource PickerRowStyle}">
+                    <Setter Property="Padding" Value="12,8"/>
+                    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+                    <Setter Property="Focusable" Value="False"/>
+                    <Style.Triggers>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding Name}"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource InkBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,12,0"/>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding State}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource InkSecondaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- Footer: note on the left, buttons on the right -->
+        <Grid Grid.Row="2" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0"
+                       x:Name="TextBlock_Foot"
+                       Text="{DynamicResource Str_CloseConfirmFoot}"
+                       FontSize="12"
+                       Foreground="{DynamicResource InkMutedBrush}"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center"
+                       Margin="0,0,16,0"/>
+
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <Button x:Name="Button_KeepOpen"
+                        Content="{DynamicResource Str_CloseConfirmKeepOpen}"
+                        AutomationProperties.AutomationId="Button_KeepOpen"
+                        AutomationProperties.Name="{DynamicResource Str_CloseConfirmKeepOpen}"
+                        IsCancel="True"
+                        IsDefault="True"
+                        Click="Button_KeepOpen_Click"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        MinWidth="100"
+                        Margin="0,0,8,0"/>
+                <Button x:Name="Button_StopAndClose"
+                        Content="{DynamicResource Str_CloseConfirmStopAllAndClose}"
+                        AutomationProperties.AutomationId="Button_StopAndClose"
+                        AutomationProperties.Name="{DynamicResource Str_CloseConfirmStopAllAndClose}"
+                        Click="Button_StopAndClose_Click"
+                        Style="{StaticResource DangerButtonStyle}"
+                        MinWidth="140"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseHlsMaster, parseDashManifest, parseAttributeList, describeVariant, trackSelector } from '../lib/manifest.js';
+import { parseHlsMaster, parseDashManifest, parseAttributeList, describeVariant, trackSelector, videoSelector, parseTiming } from '../lib/manifest.js';
 
 const fixture = (name) =>
   readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8');
@@ -147,7 +147,7 @@ test('parseDashManifest returns nothing for content that is not an MPD', () => {
   assert.deepEqual(parseDashManifest('<html><body>404</body></html>', 'https://x/y.mpd'), []);
 });
 
-test('a Representation inherits width and height from its AdaptationSet', () => {
+test('a Representation is named by the height of its AdaptationSet', () => {
   const mpd = `<MPD><Period>
     <AdaptationSet mimeType="video/mp4" width="1920" height="1080">
       <Representation id="v0" bandwidth="5000000"/>
@@ -156,7 +156,7 @@ test('a Representation inherits width and height from its AdaptationSet', () => 
   const [only] = parseDashManifest(mpd, 'https://cdn.example.com/d/m.mpd');
 
   assert.equal(only.height, 1080);
-  assert.equal(only.width, 1920);
+  assert.equal(only.label, '1080p · 5.0 Mbps');
 });
 
 test('a Representation overrides an inherited dimension', () => {
@@ -194,6 +194,16 @@ test('describeVariant leads with the height when there is one', () => {
   );
 });
 
+test('a sound-only HLS variant is not called a video', () => {
+  const master = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=658000,CODECS="mp4a.40.2,avc1.42C01F",RESOLUTION=1280x720', 'v.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=300000', 'unknown.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=136000,CODECS="mp4a.40.2"', 'a.m3u8'
+  ].join('\n');
+  assert.deepEqual(parseHlsMaster(master, MASTER_URL).map((v) => v.label), ['720p · 658 kbps', 'video · 300 kbps', 'audio only · 136 kbps']);
+});
+
 test('describeVariant falls back to bandwidth alone', () => {
   assert.equal(
     describeVariant({ kind: 'audio', width: null, height: null, bandwidth: 128000 }),
@@ -228,4 +238,101 @@ test('parseDashManifest classes text AdaptationSets as subtitles, after audio', 
     + '</MPD>';
 
   assert.deepEqual(parseDashManifest(mpd, MASTER_URL).map((v) => v.kind), ['video', 'audio', 'subtitle']);
+});
+
+// --- The --select-video expression of one rendition, checked against engine 0.6.0 ---
+
+/** What the engine does with a filter: res is a regular expression, bwMin/bwMax are Kbps. */
+function engineKeeps(selector, { resolution, bandwidth }) {
+  const res = /res="([^"]*)"/.exec(selector);
+  const min = /bwMin=(\d+)/.exec(selector);
+  const max = /bwMax=(\d+)/.exec(selector);
+  return (!res || (resolution !== null && new RegExp(res[1]).test(resolution))) &&
+    (!min || bandwidth >= Number(min[1]) * 1000) &&
+    (!max || bandwidth <= Number(max[1]) * 1000);
+}
+
+test('picking a rendition selects that rendition and no other', () => {
+  // `res="144*"` also matched 2560x1440, so a 144p pick downloaded 1440p; a 240p pick
+  // took 1024x576, and the smaller of two 1080p renditions could not be picked at all.
+  const ladder = [
+    '#EXTM3U',
+    ...[[8000000, '2560x1440'], [5000000, '1920x1080'], [2500500, '1920x1080'], [1200000, '1024x576'], [400000, '426x240'], [150000, '256x144']]
+      .flatMap(([bw, res]) => [`#EXT-X-STREAM-INF:BANDWIDTH=${bw},RESOLUTION=${res}`, `${bw}.m3u8`])
+  ].join('\n');
+  const variants = parseHlsMaster(ladder, MASTER_URL);
+
+  for (const picked of variants) {
+    const kept = variants.filter((v) => engineKeeps(videoSelector(picked), { resolution: `${v.width}x${v.height}`, bandwidth: v.bandwidth }));
+    assert.deepEqual(kept.map((v) => v.url), [picked.url], `picked ${picked.label}`);
+  }
+});
+
+test('an HLS rendition carries its average bandwidth, the one the engine filters on', () => {
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5123456,AVERAGE-BANDWIDTH=3900777,RESOLUTION=1920x1080\na.m3u8\n';
+  const [variant] = parseHlsMaster(master, MASTER_URL);
+
+  assert.equal(videoSelector(variant), 'res="1920x1080$":bwMin=3900:bwMax=3901');
+});
+
+test('a DASH size the engine does not read stays out of the filter', () => {
+  // The engine takes width and height from the Representation only. A res filter on an
+  // inherited size ended in "No stream found to download".
+  const mpd = `<MPD><Period>
+    <AdaptationSet mimeType="video/mp4" maxWidth="1920" maxHeight="1080">
+      <Representation id="v0" bandwidth="5000000"/>
+      <Representation id="v1" width="640" height="360" bandwidth="800000"/>
+    </AdaptationSet></Period></MPD>`;
+
+  assert.deepEqual(parseDashManifest(mpd, 'https://x/m.mpd').map(videoSelector), [
+    'bwMin=5000:bwMax=5000',
+    'res="640x360$":bwMin=800:bwMax=800'
+  ]);
+});
+
+test('a rendition with nothing to tell it apart falls back to best', () => {
+  assert.equal(videoSelector({ kind: 'video', width: null, height: null, bandwidth: null }), 'best');
+});
+
+test('separate audio and subtitle playlists carry their address', () => {
+  const [audio] = parseHlsMaster(fixture('master.m3u8'), MASTER_URL).filter((v) => v.kind === 'audio');
+  assert.equal(audio.url, 'https://cdn.example.com/hls/audio/en.m3u8');
+});
+
+test('the length of a video is read from each kind of manifest', () => {
+  assert.deepEqual(parseTiming(fixture('media.m3u8')), { duration: 12, live: false });
+  assert.deepEqual(parseTiming(fixture('manifest.ism')), { duration: 60, live: false });
+  assert.deepEqual(parseTiming('<MPD type="static" mediaPresentationDuration="PT1H2M3.5S">'), { duration: 3723.5, live: false });
+  assert.deepEqual(parseTiming("<MPD mediaPresentationDuration='P1DT1S'>"), { duration: 86401, live: false });
+  assert.deepEqual(parseTiming('<SmoothStreamingMedia Duration="90" TimeScale="3">'), { duration: 30, live: false });
+});
+
+test('a list of qualities and a manifest without a length give none', () => {
+  for (const text of [fixture('master.m3u8'), fixture('manifest.mpd'), '<SmoothStreamingMedia Duration="0">']) {
+    assert.deepEqual(parseTiming(text), { duration: null, live: false });
+  }
+});
+
+test('a broadcast has no length', () => {
+  const window = '#EXTM3U\n#EXTINF:6,\na.ts\n';
+  for (const text of [window, '<MPD type="dynamic" mediaPresentationDuration="PT5S">', '<SmoothStreamingMedia IsLive="TRUE" Duration="50">']) {
+    assert.deepEqual(parseTiming(text), { duration: null, live: true });
+  }
+  assert.deepEqual(parseTiming(window.replace('#EXTINF', '#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF')), { duration: 6, live: false });
+});
+
+test('thumbnails and subtitles in MP4 are not qualities of the video', () => {
+  const variants = parseDashManifest(`<MPD>
+    <AdaptationSet mimeType="video/mp4"><Representation width="1920" height="1080" bandwidth="5000000"/></AdaptationSet>
+    <AdaptationSet mimeType="image/jpeg"><Representation width="3200" height="1800" bandwidth="12000"/></AdaptationSet>
+    <AdaptationSet mimeType="application/mp4" lang="en"><Representation codecs="stpp" bandwidth="1000"/></AdaptationSet>
+  </MPD>`, 'https://cdn.example.com/a.mpd');
+  assert.deepEqual(variants.map((v) => [v.kind, v.height]), [['video', 1080], ['subtitle', null]]);
+});
+
+test('a DASH length written with empty years and months is read', () => {
+  const lengthOf = (d) => parseTiming(`<MPD type="static" mediaPresentationDuration="${d}">`).duration;
+  assert.equal(lengthOf('P0Y0M0DT0H3M30.000S'), 210);
+  assert.equal(lengthOf('PT3M'), 180);
+  assert.equal(lengthOf('P1DT1S'), 86401);
 });

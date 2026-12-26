@@ -20,7 +20,8 @@ public class ViewModelLocator
         var services = new ServiceCollection();
         
         // Register Services
-        services.AddSingleton<IDownloadService, DownloadService>();
+        services.AddTransient<IDownloadService, DownloadService>();
+        services.AddSingleton<Func<IDownloadService>>(sp => () => sp.GetRequiredService<IDownloadService>());
         services.AddSingleton<IUtilityService, UtilityService>();
         services.AddSingleton<IDragDropService, DragDropService>();
         services.AddSingleton<IConfigService, JsonConfigService>();

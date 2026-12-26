@@ -14,10 +14,12 @@ public class DropInputRulesTests
         var txt = Path.Combine(tempDir.FullName, "list.TXT");
         var json = Path.Combine(tempDir.FullName, "meta.json");
         var mpd = Path.Combine(tempDir.FullName, "dash.mpd");
+        var ism = Path.Combine(tempDir.FullName, "manifest.ism");
         File.WriteAllText(m3u8, string.Empty);
         File.WriteAllText(txt, string.Empty);
         File.WriteAllText(json, string.Empty);
         File.WriteAllText(mpd, string.Empty);
+        File.WriteAllText(ism, string.Empty);
 
         try
         {
@@ -25,6 +27,7 @@ public class DropInputRulesTests
             Assert.True(DropInputRules.IsSupportedUrlInputPath(txt));
             Assert.True(DropInputRules.IsSupportedUrlInputPath(json));
             Assert.True(DropInputRules.IsSupportedUrlInputPath(mpd));
+            Assert.True(DropInputRules.IsSupportedUrlInputPath(ism));
             Assert.True(DropInputRules.IsSupportedUrlInputPath(tempDir.FullName));
         }
         finally
@@ -55,6 +58,7 @@ public class DropInputRulesTests
     [InlineData("video.m3u8", true)]
     [InlineData("meta.json", true)]
     [InlineData("dash.mpd", true)]
+    [InlineData("manifest.ism", true)]
     [InlineData("list.txt", false)]
     [InlineData("sub.srt", false)]
     public void ShouldAutoFillTitleFromFileName_ShouldMatchLegacyBehavior(string fileName, bool expected)

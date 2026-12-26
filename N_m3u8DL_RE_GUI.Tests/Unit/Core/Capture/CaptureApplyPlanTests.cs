@@ -76,11 +76,15 @@ public class CaptureApplyPlanTests
     [Fact]
     public void From_ImpersonateDirective_MatchesKnownProfilesOrReturnsNull()
     {
-        var capKnown = new CapturedRequest("https://a.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
+        var capKnown = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
             new Dictionary<string, string> { ["impersonate"] = "Chrome131" });
         Assert.Equal("chrome131", CaptureApplyPlan.From(capKnown)!.CfImpersonate);
 
-        var capUnknown = new CapturedRequest("https://a.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
+        var capFirefox = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
+            new Dictionary<string, string> { ["impersonate"] = "firefox" });
+        Assert.Equal("firefox", CaptureApplyPlan.From(capFirefox)!.CfImpersonate);
+
+        var capUnknown = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
             new Dictionary<string, string> { ["impersonate"] = "firefox999" });
         Assert.Null(CaptureApplyPlan.From(capUnknown)!.CfImpersonate);
     }
@@ -88,24 +92,51 @@ public class CaptureApplyPlanTests
     [Fact]
     public void From_CfDirective_MapsToBoolean_AndAbsentMeansOff()
     {
-        var cap1 = new CapturedRequest("https://a.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
+        var cap1 = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
             new Dictionary<string, string> { ["cf"] = "1" });
         Assert.True(CaptureApplyPlan.From(cap1)!.EnableCfBypass);
 
-        var cap0 = new CapturedRequest("https://a.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
+        var cap0 = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
             new Dictionary<string, string> { ["cf"] = "0" });
         Assert.False(CaptureApplyPlan.From(cap0)!.EnableCfBypass);
 
-        var capNone = new CapturedRequest("https://a.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls);
+        var capNone = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls);
         // A capture that says nothing about Cloudflare must not inherit the previous
         // capture's bypass: the GUI starts the download straight away.
         Assert.False(CaptureApplyPlan.From(capNone)!.EnableCfBypass);
     }
 
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("true", true)]
+    [InlineData("TRUE", true)]
+    [InlineData("0", false)]
+    [InlineData("false", false)]
+    public void From_DelAfterDoneDirective_MapsToBoolean(string value, bool expected)
+    {
+        var cap = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls,
+            new Dictionary<string, string> { ["del-after-done"] = value });
+
+        Assert.Equal(expected, CaptureApplyPlan.From(cap)!.DelAfterDone);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("maybe")]
+    public void From_DelAfterDoneAbsentOrUnreadable_LeavesTheUsersCheckboxAlone(string? value)
+    {
+        var directives = new Dictionary<string, string>();
+        if (value is not null) directives["del-after-done"] = value;
+        var cap = new CapturedRequest("https://example.com/1.m3u8", new List<CapturedHeader>(), CapturedStreamKind.Hls, directives);
+
+        Assert.Null(CaptureApplyPlan.From(cap)!.DelAfterDone);
+    }
+
     [Fact]
     public void From_KindDirective_OverridesClassifiedKind()
     {
-        var cap = new CapturedRequest("https://a.com/stream-without-extension", new List<CapturedHeader>(), CapturedStreamKind.Unknown,
+        var cap = new CapturedRequest("https://example.com/stream-without-extension", new List<CapturedHeader>(), CapturedStreamKind.Unknown,
             new Dictionary<string, string> { ["kind"] = "dash" });
 
         Assert.Equal(CapturedStreamKind.Dash, CaptureApplyPlan.From(cap)!.Kind);

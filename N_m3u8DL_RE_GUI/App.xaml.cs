@@ -1,12 +1,14 @@
 #nullable enable
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using N_m3u8DL_RE_GUI.Core.NativeBridge;
+using N_m3u8DL_RE_GUI.Core.Services;
 using N_m3u8DL_RE_GUI.Services;
 using N_m3u8DL_RE_GUI.ViewModels;
 
@@ -18,14 +20,60 @@ public partial class App : System.Windows.Application
     /// <summary>Kept alive for the process lifetime; see the comment where it is created in OnStartup.</summary>
     private static Mutex? _singleInstanceMutex;
 
+    /// <summary>
+    /// Held by whoever uses the work folder of the update: the window that downloads one or has it
+    /// ready, then the installer (see <see cref="InstallUpdate"/>).
+    /// </summary>
+    private const string InstallingMutexName = NativeHostManifest.SingleInstanceMutexName + ".Updating";
+
+    internal static bool IsOnlyInstance { get; private set; }
+
+    internal static bool IsUpdateInstalling()
+    {
+        if (!Mutex.TryOpenExisting(InstallingMutexName, out var installer)) return false;
+        installer.Dispose();
+        return true;
+    }
+
+    /// <summary>Takes the update for this window, until disposed or the app ends. Null when another window or an installer has it.</summary>
+    internal static IDisposable? ClaimUpdate()
+    {
+        var claim = new Mutex(initiallyOwned: false, InstallingMutexName, out var isMine);
+        if (isMine) return claim;
+        claim.Dispose();
+        return null;
+    }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern uint SetErrorMode(uint mode);
+
+        /// <summary>
+        /// A program the app starts fails with an exit code, not with a Windows dialog that waits for a
+        /// click, for example when its DLL is missing. Every child process inherits this.
+        /// </summary>
+        internal static void HideSystemErrorDialogs()
+        {
+            const uint failCriticalErrors = 1; // SEM_FAILCRITICALERRORS
+            SetErrorMode(SetErrorMode(0) | failCriticalErrors);
+        }
+
         protected override void OnStartup(StartupEventArgs e)
         {
+            HideSystemErrorDialogs();
+
             // Chrome launches a native messaging host with the calling
             // extension's origin as the first argument. In that mode there is
             // no user and no window: take the message, queue it, and exit immediately.
             if (NativeHostManifest.IsNativeHostLaunch(e.Args))
             {
                 RunNativeHost();
+                Shutdown();
+                return;
+            }
+
+            if (e.Args is [AppUpdater.ApplyArgument, var appDir, ..])
+            {
+                InstallUpdate(appDir, restart: e.Args.Contains(AppUpdater.RestartArgument));
                 Shutdown();
                 return;
             }
@@ -43,7 +91,8 @@ public partial class App : System.Windows.Application
             // stop the app itself from opening.
             try
             {
-                _singleInstanceMutex = new Mutex(initiallyOwned: false, NativeHostManifest.SingleInstanceMutexName);
+                _singleInstanceMutex = new Mutex(initiallyOwned: false, NativeHostManifest.SingleInstanceMutexName, out var isNew);
+                IsOnlyInstance = isNew;
             }
             catch (Exception ex)
             {
@@ -59,10 +108,12 @@ public partial class App : System.Windows.Application
                 var config = configService.Load("config.txt");
                 var initialLang = MainWindowConfigMapper.ResolveGuiLanguage(config);
                 LanguageService.Default.SetLanguage(initialLang);
+                var initialTheme = MainWindowConfigMapper.ResolveTheme(config);
+                ThemeManager.Apply(initialTheme);
             }
             catch (Exception ex)
             {
-                Trace.WriteLine($"Failed to initialize startup language: {ex.Message}");
+                Trace.WriteLine($"Failed to initialize startup language or theme: {ex.Message}");
             }
 
             base.OnStartup(e);
@@ -98,7 +149,11 @@ public partial class App : System.Windows.Application
                 // anything and without starting the GUI.
                 if (type == "ping")
                 {
-                    NativeMessageCodec.WriteMessage(stdout, "{\"ok\":true}");
+                    var manifest = Path.Combine(AppContext.BaseDirectory, "extension-chrome", "manifest.json");
+                    NativeMessageCodec.WriteMessage(stdout, NativeHostManifest.BuildPingReply(
+                        typeof(App).Assembly.GetName().Version,
+                        File.Exists(manifest) ? File.ReadAllText(manifest) : null,
+                        IsGuiRunning()));
                     return;
                 }
 
@@ -128,6 +183,45 @@ public partial class App : System.Windows.Application
         }
 
         /// <summary>
+        /// Runs in the new version, started from the work folder by the old one as it closes:
+        /// installs itself over the old one. See <see cref="AppUpdater"/>.
+        /// </summary>
+        private static void InstallUpdate(string appDir, bool restart)
+        {
+            using var installing = new Mutex(initiallyOwned: false, InstallingMutexName);
+            try
+            {
+                AppUpdater.Apply(AppContext.BaseDirectory, appDir, patience: TimeSpan.FromSeconds(30));
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[Update] {ex}");
+                var config = new JsonConfigService().Load(Path.Combine(appDir, "config.txt"));
+                LanguageService.Default.SetLanguage(MainWindowConfigMapper.ResolveGuiLanguage(config));
+                ReportUpdateNotInstalled(ex);
+            }
+
+            if (restart)
+            {
+                using var app = Process.Start(new ProcessStartInfo(Path.Combine(appDir, AppUpdater.ExeName))
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = appDir
+                });
+            }
+        }
+
+        /// <summary>No window is left at this point, so a dialog is the only place to say it.</summary>
+        internal static void ReportUpdateNotInstalled(Exception reason) =>
+            System.Windows.MessageBox.Show(
+                LanguageService.Default.GetString("Str_UpdateApplyFailedMsg",
+                    "The update could not be installed, so your version stays as it was. Close every window of the app and try again.")
+                    + "\n\n" + reason.Message,
+                LanguageService.Default.GetString("Str_UpdateApplyFailedTitle", "Update Not Installed"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+
+        /// <summary>
         /// Starts the GUI unless one is already up.
         ///
         /// Checks for the named mutex a real GUI holds for its whole
@@ -144,13 +238,22 @@ public partial class App : System.Windows.Application
             if (string.IsNullOrEmpty(exePath))
                 return;
 
-            if (Mutex.TryOpenExisting(NativeHostManifest.SingleInstanceMutexName, out var existing))
-            {
-                existing.Dispose();
+            if (IsGuiRunning())
                 return;
-            }
+
+            // Firefox kills the host's whole Job object when the host exits, GUI included, unless
+            // the GUI breaks away from it. Fall back to a plain start where breakaway is refused.
+            if (BreakawayLauncher.TryStart(exePath) is not null)
+                return;
 
             using var process = Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true });
+        }
+
+        private static bool IsGuiRunning()
+        {
+            if (!Mutex.TryOpenExisting(NativeHostManifest.SingleInstanceMutexName, out var gui)) return false;
+            gui.Dispose();
+            return true;
         }
 
         /// <summary>
@@ -162,9 +265,11 @@ public partial class App : System.Windows.Application
             Trace.WriteLine($"Unhandled UI exception: {e.Exception}");
 
             System.Windows.MessageBox.Show(
-                $"An unexpected error occurred:\n\n{e.Exception.Message}\n\n" +
-                "The application will keep running, but the last action did not complete.",
-                "Unexpected Error",
+                string.Format(
+                    LanguageService.Default.GetString("Str_UnexpectedErrorMsg",
+                        "{0}\n\nThe app is still running, but the last action did not finish."),
+                    e.Exception.Message),
+                LanguageService.Default.GetString("Str_UnexpectedErrorTitle", "Something went wrong"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
 

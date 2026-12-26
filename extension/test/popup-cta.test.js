@@ -104,7 +104,7 @@ test('no copy claims the GUI "is not running" -- Chrome starts the host itself',
 });
 
 test('a successful Download gives visual feedback and debounce before reset', () => {
-  assert.ok(popup.includes("setButtonLabel(downloadBtn, 'check', 'Sent to App')"));
+  assert.ok(popup.includes("setButtonLabel(downloadBtn, 'check', 'Sent to app')"));
   assert.ok(popup.includes("downloadBtn.classList.add('is-copied')"));
   assert.ok(popup.includes("downloadBtn.classList.remove('is-copied')"));
 });

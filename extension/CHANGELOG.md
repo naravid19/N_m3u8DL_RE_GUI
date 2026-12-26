@@ -9,6 +9,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.7] - 2026-12-26
+
+### Added
+
+- **A card says what you get.** It leads with the page title, then the number of qualities and the length of the video (`4 qualities · 1:03:12`). The qualities are buttons on the card, and the main button names its pick and rough size: `Download 1080p · about 2.2 GB`. The size of the manifest itself, a few hundred bytes, is no longer shown.
+- **One card per video.** Players load the list of qualities and then the playlist of one quality, and both used to get a card. When a manifest names the address of the other stream, that stream is now under **Links in this video**. Streams that only look alike stay apart. The count on the icon follows.
+- **Several videos on one page can be told apart**, although they share a title: by length, and by the part of the address that differs (`ep1/playlist.m3u8`, `ep2/playlist.m3u8`).
+- **Download selected** in the multi-select bar sends every selected stream to the desktop app, one after another (#8, proposed by @biao-1010). Each stream keeps its own Cookie, Referer, Origin and User-Agent. Streams with the same page title get unique save names (`Movie`, `Movie (2)`). The button shows only when the app is found. If the app stops answering, sending stops and the streams not yet sent stay selected.
+- **Small files are folded away.** Hover previews of about 100 KB each got a card as large as the video. When the tab has a real video, files under 500 KB wait under **Small files** at the end of the list, and the counts leave them out. The filter still finds them.
+- **Finish update** at the bottom: when the app has updated the Unpacked Extension Directory, one click runs the new version. When the browser still uses another folder, the notice says which one to load.
+
+### Changed
+
+- **Qualities are read when the popup opens**, for the current tab only, three manifests at a time. The cards show first and fill in as the answers come. An answer is kept for an hour, so opening the popup again sends no request. For streams of other tabs, click *Read qualities*.
+- **All Recent shows the page title** on each card, and the filter also finds it, so two `master.m3u8` files of one site can be told apart.
+- **Easier to use and read**: buttons use the same typeface as the rest of the popup, small controls are at least 24 px high, scroll bars are thin, and messages say "app" and count correctly ("1 stream").
+- **Without the app, the card still names the size**, next to the length, because there is no Download button to carry it.
+- **More room for the list**: **Delete temp files after download** moved from the footer to the new **Options** button in the header, with the version. The bottom line shows only while an update waits. The address under the title is one quiet line. When a manifest cannot be read, *Retry* stays at the end of its row.
+- **The header tells whether the app is open.** *App linked* means its window is open. *App ready* means it is closed and **Download** opens it, and the message after the click says so. App 2.1.8 does not tell, so it always shows *App linked*.
+- **"Might not be a video"** replaces the `guess` label. A manifest that was read loses it, because it is a manifest.
+- **Screen readers and high contrast**: the buttons of a card can be reached, messages are announced, and the selected tab and the switch can be seen in high contrast.
+
+### Fixed
+
+- **A video keeps the title of its own page.** When you opened the next video of a site in the same tab, the one before took over the new title, and its file got the wrong name. All streams of a page now have one title, the one of the tab; before, a file seen in the player took `og:title` or the title of the player frame.
+- **A page that never finishes loading no longer keeps a card on "Reading qualities…".** The popup waited for the page before it asked. It now asks at once, and gives up after 9 seconds.
+- **Thumbnails and subtitles are not qualities.** A DASH or Smooth Streaming video with preview pictures or subtitles in MP4 offered them next to 1080p.
+- **A playlist of one quality no longer claims "every quality".** Every HLS, DASH and Smooth Streaming card said that, even when there was nothing to choose. A page that is not a manifest, such as a sign-in page, now says "Quality unknown".
+- **A video file keeps its size, cookies and headers** when the page's player was seen before its request. The later report was dropped, so the card had no size and the app got no cookie.
+- **The update notice is about the app you run.** It compared GitHub with the release this extension came with, so it stayed up to a day after an update, and an add-on that Firefox had updated hid that the app was old. The app now tells its version; an app that does not is 2.1.8 or older.
+- **A picked quality downloads that quality.** The popup sent only the height, and the engine read it as a search text, so 144p could download 1440p, and the smaller of two 1080p qualities could not be picked. The pick now names the exact size and bandwidth. Qualities that the engine cannot tell apart show once.
+- **A stream that a page loads through its service worker** shows in *Current Tab* and on the badge. Before, it was only under *All Recent*. With several tabs of the site open, it goes to the page that asked, or else to the tab in use. In Firefox, a stream of a private window never goes to a normal tab.
+- **Qualities can be read from hosts that allow every site** (`Access-Control-Allow-Origin: *`). The popup always asked with cookies, the browser dropped the answer, and the card said that the server refused the request even from the page. The request from the page now sends cookies only when the page did, and the card says that only when the page itself was refused.
+- **The Cloudflare fingerprint fits your browser.** Chrome, Edge, Brave and Opera now ask for the newest Chrome fingerprint, not one of 2022 to 2024, and Firefox asks for a Firefox one. App 2.1.8 does not know `firefox` and uses `chrome`, as before.
+- **Undo after Clear** puts the streams back, with their headers. Before, it only let them be detected again. Undo stays for 8 seconds.
+- **The list keeps still while you use it.** A new stream no longer moves the card you look at, takes the keyboard focus, or turns a Download that is still sending back into a button that would send it twice.
+- **Smooth Streaming and Unified Streaming pages list the stream, not its fragments.** Every fragment inside an `.ism` folder became an MSS card, up to 25 of them, and pushed the real manifest off the list.
+- **Leaving a site empties its list.** When the browser had put the extension to sleep, or a segment was still on its way, the streams of the old site stayed in *Current Tab*.
+- **Clear stays clear while the video plays on.** The segments of the cleared stream came back as videos. They now stay out until the page loads again.
+- **An ad that streams no longer hides the video file of the page.** A file that a video element loads itself stays in the list next to a manifest. When the list is full, files leave it before manifests do.
+- **A player page is no longer listed as a stream** because its own address contains the address of a manifest.
+- **A sound-only quality** says "audio only" instead of "video".
+- **The DRM warning** in Qualities also shows when you open the popup again.
+- **The setup steps** can be scrolled when the "App not found" message leaves too little room. On a browser page such as `chrome://extensions` the popup says that nothing can be captured there.
+- **The warning about streams from another site** no longer says that downloads will fail. Only *Copy as list* keeps one site's headers; *Download selected* sends each stream with its own.
+- **Download selected keeps going after the popup closes.** The popup builds every payload, then the background worker sends them. The worker takes a batch only from an extension page, never from a web page.
+- **Select all streams** selects every stream in the list. Before, the box showed only after you picked a stream, and then a click cleared the selection, so it could never select them all.
+- **Streams of other tabs get the page title as save name** in *All Recent*, as long as the tab still shows that page. Before, the app named them by date and time.
+- **Copy as list** copies only the selected streams that the search filter shows, in the order the list shows them, matching the selected count and Download selected.
+- **Referer and User-Agent are kept** when a cookie is merged into a stream found in the page (DOM or deep detect). Before, the merged cookie made the cURL drop them.
+- **A title of only dots or spaces** (`...`) no longer becomes a save name. Windows drops trailing dots and spaces, so such a name pointed at the Temp Dir itself. Trailing dots and spaces are trimmed from every save name.
+
+### Security
+
+- **Limit which cookies go to stream hosts.** From the page's own cookie jar, only `cf_clearance` is added to a stream's request. Cookies for the stream's own domain are unchanged.
+
 ## [1.4.6] - 2026-10-16
 
 ### Fixed

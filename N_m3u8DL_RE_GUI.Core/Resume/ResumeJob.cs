@@ -14,5 +14,6 @@ public record ResumeJob(
     string TmpDir,
     string SourceHost,
     DateTimeOffset StartedAt,
-    long ExistingBytes = 0
+    long ExistingBytes = 0,
+    string? JobId = null
 );

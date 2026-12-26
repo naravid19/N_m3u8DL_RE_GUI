@@ -10,6 +10,8 @@ const {
   clearTab,
   clearAll,
   getCachedVariants,
+  getCachedProbes,
+  getTabCards,
   setCachedVariants,
   dismissStreams,
   dismissMany,
@@ -52,6 +54,16 @@ test('drops media once the tab has a manifest', async () => {
   const list = await getTabStreams(TAB);
   assert.equal(list.length, 1);
   assert.equal(list[0].kind, 'HLS');
+});
+
+test('a full tab list gives up a video file before a manifest', async () => {
+  await addStream(TAB, stream('https://cdn.example.com/master.m3u8', 'HLS'));
+  for (let i = 0; i < 40; i++) await addStream(TAB, { ...stream(`https://cdn.example.com/preview-${i}.mp4`, 'Media'), viaElement: true });
+
+  const list = await getTabStreams(TAB);
+  assert.equal(list.length, 25);
+  assert.ok(list.some((x) => x.kind === 'HLS'));
+  assert.equal(list[0].url, 'https://cdn.example.com/preview-39.mp4');
 });
 
 test('purges media already stored when a manifest arrives late', async () => {
@@ -473,4 +485,50 @@ test('a dismissal within its TTL still suppresses', async () => {
   await addStream(TAB, item);
 
   assert.deepEqual(await getTabStreams(TAB), []);
+});
+
+test('a cached probe still says the stream is DRM protected', async () => {
+  // The warning showed on the first look only; the next popup read the cache without it.
+  const url = 'https://cdn.example.com/drm.m3u8';
+  await setCachedVariants(url, { variants: [], error: null, drm: true }, 1000);
+
+  assert.equal((await getCachedVariants(url, 2000)).drm, true);
+});
+
+test('many probes are read at once, without the unknown and the expired', async () => {
+  const now = 1000000;
+  await setCachedVariants('https://cdn.example.com/a.m3u8', { variants: [], error: null, duration: 60, live: false }, now);
+  await setCachedVariants('https://cdn.example.com/b.m3u8', { variants: [], error: 'HTTP 403' }, now - 31000);
+  const found = await getCachedProbes(['a', 'b', 'c'].map((n) => `https://cdn.example.com/${n}.m3u8`), now);
+  assert.deepEqual([...found], [['https://cdn.example.com/a.m3u8', { variants: [], error: null, duration: 60, live: false }]]);
+});
+
+test('the badge counts videos: a playlist that a read manifest names is not a second one', async () => {
+  const master = 'https://cdn.example.com/master.m3u8';
+  const playlist = 'https://cdn.example.com/360p.m3u8';
+  await addStream(TAB, stream(master, 'HLS'));
+  await addStream(TAB, stream(playlist, 'HLS'));
+  assert.equal((await getTabCards(TAB)).length, 2);
+  await setCachedVariants(master, { variants: [{ kind: 'video', url: playlist }], error: null });
+  assert.equal((await getTabCards(TAB)).length, 1);
+  assert.equal((await getTabStreams(TAB)).length, 2, 'nothing is thrown away');
+});
+
+test('a file that the page reported first still gets the size and the headers of its request', async () => {
+  const file = stream('https://cdn.example.com/clip.mp4', 'Media');
+  const headers = [{ name: 'X-Token', value: '1' }];
+  await addStream(TAB, file);
+  await addStream(TAB, { ...file, sizeBytes: 5000, isPartial: false, cookie: 'pass=1', headers });
+  await addStream(TAB, { ...file, sizeBytes: 9, isPartial: true, cookie: null, headers: [] });
+  for (const [known] of [await getTabStreams(TAB), await getRecentStreams()]) {
+    assert.deepEqual([known.sizeBytes, known.isPartial, known.cookie, known.headers], [5000, false, 'pass=1', headers]);
+  }
+});
+
+test('an address found in page data counts as requested once the network reports it', async () => {
+  const url = 'https://cdn.example.com/found/master.m3u8';
+  await addStream(31, { ...stream(url, 'HLS') });
+  assert.ok(!(await getTabStreams(31))[0].requested);
+  await addStream(31, { ...stream(url, 'HLS'), requested: true });
+  assert.equal((await getTabStreams(31))[0].requested, true);
 });

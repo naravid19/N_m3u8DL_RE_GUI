@@ -116,4 +116,48 @@ public class InputValidationTests
     {
         Assert.Equal(string.Empty, InputValidation.ExtractFirstUrl(text));
     }
+
+    [Theory]
+    [InlineData("0", true)]
+    [InlineData("0,2-4", true)]
+    [InlineData("1-1", true)]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
+    [InlineData(null, true)]
+    [InlineData("4-2", false)]
+    [InlineData("a", false)]
+    [InlineData("1,,2", false)]
+    [InlineData("-1", false)]
+    [InlineData("1-", false)]
+    [InlineData(",1", false)]
+    [InlineData("1,", false)]
+    [InlineData("0, 2-4", true)]
+    [InlineData(" 0 , 2-4 ", true)]
+    [InlineData("1 - 3", false)]
+    [InlineData("0-100000", true)]
+    [InlineData("0-100001", false)]
+    [InlineData("9223372036854775807", true)]
+    [InlineData("9223372036854775808", false)]
+    public void IsValidVodPartIds_ShouldValidateGrammar(string? input, bool expected)
+    {
+        Assert.Equal(expected, InputValidation.IsValidVodPartIds(input));
+    }
+
+    [Theory]
+    [InlineData("01:00:00", true)]
+    [InlineData("2026-10-10T21:00:00+08:00", true)]
+    [InlineData("2026-10-10 21:00:00", true)]
+    [InlineData("2026-10-10T21:00:00Z", true)]
+    [InlineData("2026-10-10T21:00:00", true)]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
+    [InlineData(null, true)]
+    [InlineData("00:00:00", false)]
+    [InlineData("01:60:00", false)]
+    [InlineData("1h", false)]
+    [InlineData("2026-10-10", false)]
+    public void IsValidLiveCatchup_ShouldValidateGrammar(string? input, bool expected)
+    {
+        Assert.Equal(expected, InputValidation.IsValidLiveCatchup(input));
+    }
 }

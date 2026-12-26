@@ -71,6 +71,27 @@ test('detects MSS by the .ism extension', () => {
   );
 });
 
+for (const [name, url, mime] of [
+  ['Smooth Streaming fragment', 'https://cdn.example.com/video.ism/QualityLevels(230000)/Fragments(video=160160000)', 'video/mp4'],
+  ['HLS segment', 'https://cdn.example.com/live.isml/live-audio=64000-video=500000-936523559.ts', 'video/mp2t'],
+  ['DASH segment', 'https://cdn.example.com/video.ism/dash/video-video=751000-4800.dash', 'video/mp4']
+]) {
+  test(`a ${name} inside an .ism folder is not a stream`, () => {
+    // Each one was listed as MSS, and past 25 of them the manifest itself fell off the list.
+    assert.equal(classify(url, mime, 200, 'xmlhttprequest'), null);
+  });
+}
+
+test('a manifest inside an .ism folder keeps its own kind', () => {
+  const kind = (path, mime) => classify(`https://cdn.example.com/video.ism/${path}`, mime, 200, 'xmlhttprequest')?.kind;
+  assert.equal(kind('.m3u8', 'application/vnd.apple.mpegurl'), 'HLS');
+  assert.equal(kind('.mpd', 'application/dash+xml'), 'DASH');
+  assert.equal(kind('manifest(format=m3u8-aapl)', 'application/vnd.apple.mpegurl'), 'HLS');
+  assert.equal(kind('manifest(format=mpd-time-csf)', 'application/dash+xml'), 'DASH');
+  assert.equal(kind('Manifest', 'text/xml'), 'MSS');
+  assert.equal(kind('movie.mp4', 'video/mp4'), 'Media');
+});
+
 test('detects MSS by its content type', () => {
   assert.deepEqual(
     classify('https://cdn.example.com/stream/Manifest', 'application/vnd.ms-sstr+xml', 200, 'xmlhttprequest'),
@@ -103,6 +124,13 @@ test('finds a manifest extension hiding in a query value, at low confidence', ()
     classify('https://cdn.example.com/get?file=/hls/master.m3u8', null, 200, 'xmlhttprequest'),
     { kind: 'HLS', confidence: 'low' }
   );
+});
+
+test('a page or an image with a manifest address in its query is not a stream', () => {
+  // Player pages take the address that way, so the page itself was listed next to its stream.
+  const url = 'https://a.example.com/player?src=https%3A%2F%2Fcdn.example.com%2Fmaster.m3u8';
+  for (const type of ['main_frame', 'sub_frame', 'image', 'script', 'ping']) assert.equal(classify(url, 'text/html', 200, type), null, type);
+  assert.equal(classify(url, null, 200, 'xmlhttprequest')?.kind, 'HLS');
 });
 
 test('reads a format hint from the query, at low confidence', () => {

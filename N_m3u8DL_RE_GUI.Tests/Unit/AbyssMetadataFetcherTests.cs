@@ -8,7 +8,7 @@ namespace N_m3u8DL_RE_GUI.Tests.Unit;
 public class AbyssMetadataFetcherTests
 {
     [Theory]
-    [InlineData("https://abysscdn.com/?v=EivD8IFMyk", true)]
+    [InlineData("https://abysscdn.com/?v=testVideo456", true)]
     [InlineData("https://playhydrax.com/?v=abc1234", true)]
     [InlineData("https://zplayer.io/?v=xyz999", true)]
     [InlineData("https://short.ink/target_video", true)]
@@ -20,10 +20,10 @@ public class AbyssMetadataFetcherTests
     }
 
     [Theory]
-    [InlineData("https://abysscdn.com/?v=EivD8IFMyk", "EivD8IFMyk")]
+    [InlineData("https://abysscdn.com/?v=testVideo456", "testVideo456")]
     [InlineData("https://playhydrax.com/?v=testVideo123", "testVideo123")]
     [InlineData("https://short.ink/abcXYZ", "abcXYZ")]
-    [InlineData("EivD8IFMyk", "EivD8IFMyk")]
+    [InlineData("testVideo456", "testVideo456")]
     public void ExtractVideoId_ExtractsCorrectSlug(string input, string expected)
     {
         Assert.Equal(expected, AbyssMetadataFetcher.ExtractVideoId(input));
@@ -32,11 +32,11 @@ public class AbyssMetadataFetcherTests
     [Fact]
     public void BuildSegmentBaseUrl_ConstructsProperCdnDomain()
     {
-        string primaryDomain = "0bud01ado11.sssrr.org";
+        string primaryDomain = "0bud01ado11.example.org";
         string subdomain = "j4vbathl34";
 
         string url = AbyssDownloadService.BuildSegmentBaseUrl(primaryDomain, subdomain);
-        Assert.Equal("https://j4vbathl34.sssrr.org", url);
+        Assert.Equal("https://j4vbathl34.example.org", url);
     }
 
     [Fact]

@@ -1,0 +1,32 @@
+# Runs the tests for every pull request, every push to main and every release.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App (.NET)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - run: dotnet test N_m3u8DL_RE_GUI.sln -c Release
+
+  extension:
+    name: Browser extension (Node.js)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test
+        working-directory: extension

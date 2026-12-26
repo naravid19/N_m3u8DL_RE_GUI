@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sendToGui, isGuiAvailable, NATIVE_HOST } from '../lib/native.js';
+import { sendToGui, getApp, NATIVE_HOST } from '../lib/native.js';
 
 function fakeRuntime({ response, lastError, throws } = {}) {
   return {
@@ -53,16 +53,40 @@ test('a response-less host is rejected rather than treated as success', async ()
   assert.equal(result.ok, false);
 });
 
-test('isGuiAvailable is true only when the host answers', async () => {
-  assert.equal(await isGuiAvailable(fakeRuntime({ response: { ok: true } })), true);
-  assert.equal(await isGuiAvailable(fakeRuntime({ lastError: { message: 'x' } })), false);
+test('getApp tells the versions the app reports and whether it is closed, and null when nothing answers', async () => {
+  const answer = (response) => getApp(fakeRuntime({ response }));
+
+  assert.deepEqual(await answer({ ok: true, version: '2.1.9', extension: '1.4.7' }), { version: '2.1.9', extension: '1.4.7', closed: false });
+  assert.equal((await answer({ ok: true, running: true })).closed, false);
+  assert.equal((await answer({ ok: true, running: false })).closed, true);
+  assert.deepEqual(await answer({ ok: true }), { version: null, extension: null, closed: false }, '2.1.8 tells none of it');
+  assert.deepEqual(await answer({ ok: true, version: 'nightly', extension: 7 }), { version: null, extension: null, closed: false });
+  assert.equal(await getApp(fakeRuntime({ lastError: { message: 'x' } })), null);
 });
 
 test('the availability probe carries no payload to apply', async () => {
   // Probing must not queue a download as a side effect.
   const runtime = fakeRuntime({ response: { ok: true } });
-  await isGuiAvailable(runtime);
+  await getApp(runtime);
 
   assert.equal(runtime.lastMessage.type, 'ping');
   assert.equal(runtime.lastMessage.payload, undefined);
+});
+
+test('sendAllToGui sends in order and stops at the first unavailable', async () => {
+  const { sendAllToGui } = await import('../lib/native.js');
+  const sent = [];
+  const runtime = {
+    lastError: undefined,
+    sendNativeMessage(_host, message, callback) {
+      sent.push(message.payload);
+      this.lastError = message.payload === 'b' ? { message: 'host gone' } : undefined;
+      callback(message.payload === 'b' ? undefined : { ok: true });
+    }
+  };
+
+  const results = await sendAllToGui(['a', 'b', 'c'], runtime);
+
+  assert.deepEqual(sent, ['a', 'b']);
+  assert.deepEqual(results, [{ ok: true }, { ok: false, reason: 'unavailable' }]);
 });

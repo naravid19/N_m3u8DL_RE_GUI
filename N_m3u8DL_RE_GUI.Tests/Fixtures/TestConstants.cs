@@ -7,23 +7,23 @@ namespace N_m3u8DL_RE_GUI.Tests.Fixtures;
 public static class TestConstants
 {
     // =========================================================================
-    // Real Test URLs provided for Live/Integration Validation
+    // Stream URLs shaped like real ones, on reserved example hosts
     // =========================================================================
 
     /// <summary>
-    /// Cloudflare-protected / Surrit video stream URL.
+    /// Cloudflare-protected CDN video stream URL.
     /// </summary>
-    public const string CfStreamUrl = "https://surrit.com/33ece07f-3229-41eb-b189-ec2485619e02/360p/video.m3u8";
+    public const string CfStreamUrl = "https://cdn.example.com/00000000-0000-4000-8000-000000000000/360p/video.m3u8";
 
     /// <summary>
-    /// Referrer URL for Cloudflare / MissAV stream.
+    /// Referrer URL for Cloudflare-protected CDN stream.
     /// </summary>
-    public const string CfReferrerUrl = "https://missav123.com/";
+    public const string CfReferrerUrl = "https://www.example.org/";
 
     /// <summary>
-    /// Normal open M3U8 video stream URL (AnimeIndy HLS).
+    /// Normal open M3U8 video stream URL on a non-default port.
     /// </summary>
-    public const string NormalM3u8Url = "https://hls.animeindy.com:8443/vid/MN8fWZAdg/video.mp4/playlist.m3u8";
+    public const string NormalM3u8Url = "https://cdn.example.com:8443/vid/sample/video.mp4/playlist.m3u8";
 
     // =========================================================================
     // Dummy Test Constants

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
+using N_m3u8DL_RE_GUI.Tests.Fixtures;
 using Xunit;
 
 namespace N_m3u8DL_RE_GUI.Tests.Unit.UI;
@@ -23,7 +24,7 @@ public class XamlAccessibilityTests
 
     /// <summary>Elements a keyboard or screen-reader user can land on.</summary>
     private static readonly string[] InteractiveElements =
-        { "TextBox", "CheckBox", "ComboBox", "Button", "ToggleButton", "TabItem", "ProgressBar" };
+        { "TextBox", "CheckBox", "ComboBox", "Button", "ToggleButton", "TabItem", "ProgressBar", "RadioButton" };
 
     private static string XamlPath()
     {
@@ -81,13 +82,32 @@ public class XamlAccessibilityTests
     }
 
     [Fact]
-    public void EveryTabItem_ShouldHaveAnAccessibleNameSoScreenReadersDoNotReadEmojiNames()
+    public void EveryTabItem_HasALocalizedAccessibleNameAndAVectorIconInItsHeader()
     {
-        // Without a name, NVDA announces "package Download", "satellite antenna Live".
+        // The header is an icon plus text, so its name must be set explicitly, and from the
+        // same dictionary key as the visible text so a screen reader speaks the UI language.
         var tabs = VisualTreeControls().Where(e => e.Name.LocalName == "TabItem").ToList();
 
         Assert.Equal(6, tabs.Count);
-        Assert.All(tabs, t => Assert.True(HasAccessibleName(t), $"TabItem {Describe(t)} has no accessible name"));
+        foreach (var tab in tabs)
+        {
+            var name = (string?)tab.Attribute("AutomationProperties.Name");
+            Assert.True(name?.StartsWith("{DynamicResource Str_Tab", StringComparison.Ordinal) == true,
+                $"TabItem {Describe(tab)} needs AutomationProperties.Name=\"{{DynamicResource Str_Tab...}}\", has '{name}'");
+
+            var header = tab.Elements().FirstOrDefault(e => e.Name.LocalName == "TabItem.Header");
+            Assert.True(header?.Descendants().Any(d => d.Name.LocalName == "Path") == true,
+                $"TabItem {Describe(tab)} has no vector Path icon in its header");
+        }
+    }
+
+    [Fact]
+    public void MainWindowXaml_ContainsNoEmoji()
+    {
+        // Emoji ignore the theme colour and are read aloud by screen readers; icons are Paths.
+        var found = Emoji.Find(XamlText());
+
+        Assert.True(found.Count == 0, "MainWindow.xaml contains emoji: " + Emoji.Describe(found));
     }
 
     [Fact]
@@ -95,12 +115,13 @@ public class XamlAccessibilityTests
     {
         // WPF's default focus visual is a black dotted rectangle, invisible on this palette.
         var text = XamlText();
-        Assert.Contains("x:Key=\"AccessibleFocusVisual\"", text);
+        Assert.Contains("x:Key=\"AccessibleFocusVisual\"", ProjectSource.ReadFile("Resources/PickerStyles.xaml"));
 
         foreach (var key in new[]
                  {
                      "TextBoxStyle", "CheckBoxStyle", "ButtonStyle",
-                     "SecondaryButtonStyle", "UpdatePillButtonStyle"
+                     "SecondaryButtonStyle", "UpdateNoticeButtonStyle", "NavRadioButtonStyle",
+                     "SegmentedRadioButtonStyle"
                  })
         {
             var start = text.IndexOf($"x:Key=\"{key}\"", StringComparison.Ordinal);
@@ -237,5 +258,135 @@ public class XamlAccessibilityTests
         Assert.NotNull(root);
         Assert.Equal("MainWindow.xaml", root.Attribute("StartupUri")?.Value);
     }
-}
 
+    /// <summary>
+    /// A control's Content goes through the access-key parser: one underscore is swallowed and the next
+    /// letter becomes an Alt+key ("Get N_m3u8DL-RE" showed as "Get Nm3u8DL-RE"). A string with an underscore
+    /// must be shown by a TextBlock (no access keys) or write the underscore twice.
+    /// </summary>
+    [Fact]
+    public void ControlContent_FromAStringWithAnUnderscore_IsNotParsedAsAnAccessKey()
+    {
+        var strings = XDocument.Load(Path.Combine(Path.GetDirectoryName(XamlPath())!, "Resources", "Languages", "Strings.en-US.xaml"));
+        var withUnderscore = strings.Root!.Elements().Where(e => e.Name.LocalName == "String")
+            .Where(e => System.Text.RegularExpressions.Regex.IsMatch(e.Value, "(?<!_)_(?!_)"))
+            .Select(e => (string?)e.Attribute(X + "Key"))
+            .Where(k => k != null)
+            .ToHashSet();
+        Assert.NotEmpty(withUnderscore); // an empty set would make this guard pass vacuously
+
+        var offenders = XDocument.Load(XamlPath()).Descendants()
+            .Where(e => InteractiveElements.Contains(e.Name.LocalName) || e.Name.LocalName == "Label")
+            .Select(e => (Element: e, Content: (string?)e.Attribute("Content")))
+            .Where(x => x.Content != null && x.Content.StartsWith("{DynamicResource ", StringComparison.Ordinal))
+            .Select(x => (Name: (string?)x.Element.Attribute(X + "Name") ?? x.Element.Name.LocalName,
+                          Key: x.Content!.Substring("{DynamicResource ".Length).TrimEnd('}', ' ')))
+            .Where(x => withUnderscore.Contains(x.Key))
+            .Select(x => $"{x.Name} uses {x.Key}")
+            .ToList();
+
+        Assert.True(offenders.Count == 0, "Content with an underscore loses it to the access-key parser: " + string.Join("; ", offenders));
+    }
+
+    /// <summary>
+    /// The other half: a TextBlock never parses access keys, so an escaped "__" in its text shows as two
+    /// underscores ("N__m3u8DL-RE" on Settings).
+    /// </summary>
+    [Fact]
+    public void TextBlockText_FromAStringWithADoubledUnderscore_ShowsBothUnderscores()
+    {
+        var strings = XDocument.Load(Path.Combine(Path.GetDirectoryName(XamlPath())!, "Resources", "Languages", "Strings.en-US.xaml"));
+        var doubled = strings.Root!.Elements().Where(e => e.Name.LocalName == "String" && e.Value.Contains("__"))
+            .Select(e => (string)e.Attribute(X + "Key")!)
+            .ToHashSet();
+
+        var offenders = XDocument.Load(XamlPath()).Descendants()
+            .Where(e => e.Name.LocalName == "TextBlock")
+            .Select(e => (string?)e.Attribute("Text"))
+            .Where(t => t != null && t.StartsWith("{DynamicResource ", StringComparison.Ordinal))
+            .Select(t => t!.Substring("{DynamicResource ".Length).TrimEnd('}', ' '))
+            .Where(doubled.Contains)
+            .ToList();
+
+        Assert.True(offenders.Count == 0, "TextBlock shows these escaped \"__\" strings literally: " + string.Join(", ", offenders));
+    }
+
+    [Fact]
+    public void AppTitleAndLogo_AppearOnceInTheWindowBody()
+    {
+        // The OS title bar already shows the icon and title; the sidebar carries the brand.
+        // A second copy in the header strip read as a doubled logo.
+        var body = XDocument.Load(XamlPath()).Descendants().ToList();
+        Assert.Single(body, e => e.Name.LocalName == "TextBlock" && (string?)e.Attribute("Text") == "{DynamicResource Str_AppTitle}");
+        Assert.Single(body, e => e.Name.LocalName == "Image");
+    }
+
+    [Fact]
+    public void EveryImageSource_IsAResourceOfTheProject()
+    {
+        // A pack path to a missing file renders nothing and throws nothing: the sidebar logo was blank.
+        var projectDir = Path.GetDirectoryName(XamlPath())!;
+        var csproj = File.ReadAllText(Path.Combine(projectDir, "N_m3u8DL_RE_GUI.csproj"));
+        var sources = XDocument.Load(XamlPath()).Descendants()
+            .Where(e => e.Name.LocalName == "Image")
+            .Select(e => (string?)e.Attribute("Source"))
+            .Where(s => s != null && s.StartsWith('/'))
+            .ToList();
+        Assert.NotEmpty(sources);
+
+        foreach (var source in sources)
+        {
+            var relative = source!.TrimStart('/');
+            Assert.True(File.Exists(Path.Combine(projectDir, relative)), $"Image Source {source} does not exist");
+            Assert.Contains($"<Resource Include=\"{relative.Replace('/', '\\')}\"", csproj);
+        }
+    }
+
+    private static XElement OptionTabs()
+    {
+        var root = XDocument.Load(XamlPath()).Root!;
+        return root.Descendants().Single(e => e.Name.LocalName == "TabControl" && (string?)e.Attribute(X + "Name") == "TabControl_Main");
+    }
+
+    [Fact]
+    public void EveryOptionCheckBox_IsASwitchWithAnExplanation()
+    {
+        var checkBoxes = OptionTabs().Descendants()
+            .Where(e => e.Name.LocalName == "CheckBox")
+            .Where(e => (string?)e.Attribute(X + "Name") is not ("CheckBox_AudioOnly" or "CheckBox_SubOnly"))
+            .ToList();
+        Assert.True(checkBoxes.Count >= 30, $"Expected the option checkboxes, found {checkBoxes.Count}.");
+
+        foreach (var box in checkBoxes)
+        {
+            var name = (string?)box.Attribute(X + "Name");
+            Assert.Equal("{StaticResource SwitchStyle}", (string?)box.Attribute("Style"));
+
+            var explanation = box.ElementsAfterSelf().FirstOrDefault();
+            Assert.True(explanation?.Name.LocalName == "TextBlock", $"{name} needs a TextBlock explanation right after it.");
+            var text = (string?)explanation!.Attribute("Text") ?? string.Empty;
+            Assert.Matches(@"^\{DynamicResource Str_\w+Desc\}$", text);
+
+            // Screen readers hear the same name and explanation the screen shows.
+            Assert.Equal((string?)box.Attribute("Content"), (string?)box.Attribute("AutomationProperties.Name"));
+            Assert.Equal(text, (string?)box.Attribute("AutomationProperties.HelpText"));
+        }
+    }
+
+    [Fact]
+    public void DropFilterLabels_AreNotErrorColoured()
+    {
+        var errorLooking = new[] { "ErrorBrush", "DangerBrush", "DropLabelBrush" };
+        var mediaTab = OptionTabs().Elements()
+            .Single(e => e.Name.LocalName == "TabItem" && (string?)e.Attribute("AutomationProperties.Name") == "{DynamicResource Str_TabFormat}");
+
+        var coloured = mediaTab.Descendants()
+            .Where(e => e.Name.LocalName == "TextBlock")
+            .Where(e => !((string?)e.Attribute(X + "Name") ?? string.Empty).EndsWith("Error", StringComparison.Ordinal))
+            .Where(e => errorLooking.Any(b => ((string?)e.Attribute("Foreground") ?? string.Empty).Contains(b)))
+            .Select(e => (string?)e.Attribute("Text"))
+            .ToList();
+
+        Assert.Empty(coloured);
+    }
+}

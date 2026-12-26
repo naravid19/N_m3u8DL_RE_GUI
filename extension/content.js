@@ -30,25 +30,6 @@
     return true;
   }
 
-  function sanitizeWindowsFilename(title) {
-    if (!title || typeof title !== 'string') return '';
-    let safe = title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
-    safe = safe.replace(/[\u200B\u200C\u200D\uFEFF]/g, '');
-    safe = safe.replace(/^[.\s]+|[.\s]+$/g, '');
-    return safe || '';
-  }
-
-  function getPageTitle() {
-    try {
-      const ogTitle = document.querySelector('meta[property="og:title"]')?.content;
-      const twTitle = document.querySelector('meta[name="twitter:title"]')?.content;
-      const raw = ogTitle || twTitle || document.title || '';
-      return sanitizeWindowsFilename(raw);
-    } catch {
-      return '';
-    }
-  }
-
   function reportStream(url, kindHint) {
     if (!shouldReport(url)) return;
 
@@ -59,8 +40,7 @@
         type: 'MEDIA_ELEMENT_DETECTED',
         url: url,
         referer: window.location.href,
-        kindHint: kindHint || null,
-        pageTitle: getPageTitle() || null
+        kindHint: kindHint || null
       });
     } catch {
       // Extension context invalidated or inactive
@@ -118,7 +98,7 @@
     // 1. Scan HTML5 video/audio elements
     document.querySelectorAll('video, audio, source').forEach(checkMediaElement);
 
-    // 2. Scan iframes for embedded players (e.g. Abyss, Hydrax, Marimo, TonyTonyChopper)
+    // 2. Scan iframes for embedded players (e.g. Abyss, Hydrax)
     document.querySelectorAll('iframe').forEach((iframe) => {
       try {
         const src = iframe.src || iframe.getAttribute('data-src') || iframe.getAttribute('src');
@@ -181,9 +161,6 @@
 
     if (payload.type === 'DEEP_MANIFEST_DETECTED') {
       if (payload.url && !rememberUrl(payload.url)) return;
-      if (!payload.pageTitle) {
-        payload.pageTitle = getPageTitle() || null;
-      }
     }
 
     try {
